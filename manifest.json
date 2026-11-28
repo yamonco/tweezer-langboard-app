@@ -3,7 +3,7 @@
   "declaration": {
     "schema_version": 2,
     "key": "twizzer",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "name": "Twizzer",
     "description": "Select a page element and create a Twizzer issue card in Langboard.",
     "capabilities": [

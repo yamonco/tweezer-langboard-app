@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Twizzer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Select a page element and create a Langboard app card with screenshots.",
   "permissions": [
     "activeTab",

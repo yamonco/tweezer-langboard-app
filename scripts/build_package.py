@@ -5,7 +5,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "dist" / "twizzer-0.1.0.zip"
+VERSION = __import__("json").loads((ROOT / "manifest.json").read_bytes())["declaration"]["version"]
+OUT = ROOT / "dist" / f"twizzer-{VERSION}.zip"
 FILES = ["manifest.json", "panel/index.html", "panel/panel.js", "panel/assets/twizzer-cursor.svg"]
 OUT.parent.mkdir(exist_ok=True)
 with ZipFile(OUT, "w", ZIP_DEFLATED) as archive:
