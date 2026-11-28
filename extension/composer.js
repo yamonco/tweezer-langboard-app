@@ -69,14 +69,14 @@ async function readSiteHost() {
 
 async function readSiteBoard(host) {
   if (!host) return "";
-  const stored = await chrome.storage.local.get("twizzer.siteBoards");
-  return stored["twizzer.siteBoards"]?.[host] ?? "";
+  const stored = await chrome.storage.local.get("tweezer.siteBoards");
+  return stored["tweezer.siteBoards"]?.[host] ?? "";
 }
 
 async function rememberSiteBoard(host, boardUid) {
   if (!host || !uid.test(boardUid)) return;
-  const stored = await chrome.storage.local.get("twizzer.siteBoards");
-  await chrome.storage.local.set({ "twizzer.siteBoards": { ...(stored["twizzer.siteBoards"] ?? {}), [host]: boardUid } });
+  const stored = await chrome.storage.local.get("tweezer.siteBoards");
+  await chrome.storage.local.set({ "tweezer.siteBoards": { ...(stored["tweezer.siteBoards"] ?? {}), [host]: boardUid } });
 }
 
 function renderBoards(projects, favorites, selectedUid) {
@@ -252,7 +252,7 @@ feedback.addEventListener("submit", async (event) => {
       draft.card = receipt.card_uid;
     }
     for (const image of images) {
-      const filename = `twizzer-${draft.issue.external_id}-${image.kind}.jpg`;
+      const filename = `tweezer-${draft.issue.external_id}-${image.kind}.jpg`;
       const exists = async () => (await session.listAttachments(draft.board, draft.card)).find((item) => item.name === filename || item.filename === filename);
       if (await exists()) continue;
       if (uncertainUploads.has(filename)) throw new Error(`Upload still unconfirmed for ${image.kind}. Check the card attachments.`);

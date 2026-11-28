@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Twizzer",
+  "name": "Tweezer",
   "version": "0.1.1",
   "description": "Select a page element and create a Langboard app card with screenshots.",
   "permissions": [
@@ -17,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Twizzer"
+    "default_title": "Tweezer"
   },
   "side_panel": {
     "default_path": "index.html"

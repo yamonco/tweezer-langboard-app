@@ -1,6 +1,6 @@
-# Langboard SDK contract used by Twizzer
+# Langboard SDK contract used by Tweezer
 
-Twizzer has no application server. The browser extension uses two explicit Langboard trust boundaries.
+Tweezer has no application server. The browser extension uses two explicit Langboard trust boundaries.
 
 ## Human native session
 
@@ -14,7 +14,7 @@ Native session mutations are never retried after an unknown response.
 
 ## App connection session
 
-The host issues a short-lived connection credential after app approval, board consent and `site` resource selection. Twizzer keeps that credential in the open panel only and sends it only to the Langboard app endpoints:
+The host issues a short-lived connection credential after app approval, board consent and `site` resource selection. Tweezer keeps that credential in the open panel only and sends it only to the Langboard app endpoints:
 
 - `listResources(credential, board)` → `GET /apps/v1/boards/{board}/resources`
 - `createAppCard(credential, board, issue)` → `POST /apps/v1/boards/{board}/cards`
@@ -26,4 +26,4 @@ The SDK validates the 11-character native IDs, bounded paging, card input, app i
 
 The selected page element and two capture records stay in the panel until the operation completes. The current screen and full-page image use the human native attachment action because attachment writes remain user-authorized in Langboard. Each upload is followed by `get_card_bundle` readback using the same filename. A partial or missing readback keeps the draft recoverable and prevents a success message.
 
-Devtron, FractalOps and a Twizzer-specific server are outside this contract. They are not required to build the extension or run the SDK unit tests.
+Devtron, FractalOps and a Tweezer-specific server are outside this contract. They are not required to build the extension or run the SDK unit tests.

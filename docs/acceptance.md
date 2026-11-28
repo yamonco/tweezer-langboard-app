@@ -1,6 +1,6 @@
 # Acceptance gates
 
-This repository is the public Twizzer package boundary. It is intentionally independent from FractalOps.
+This repository is the public Tweezer package boundary. It is intentionally independent from FractalOps.
 
 ## Complete in this repository
 

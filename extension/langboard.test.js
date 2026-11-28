@@ -65,13 +65,13 @@ test("app card creation preserves the stable identity and sends only the app cre
   });
   const session = new LangboardSession("https://board.example", null, null);
   const receipt = await session.createAppCard("fixture-token", "Board000001", {
-    resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
+    resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
     description: "Details", card_type: "element_feedback",
   });
   assert.equal(receipt.card_uid, "Card0000001");
   assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
   assert.deepEqual(JSON.parse(request.options.body), {
-    resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
+    resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
     description: "Details", card_type: "element_feedback",
   });
 });
@@ -81,10 +81,10 @@ test("native OAuth board discovery can read starred boards separately", async ()
   const session = new (await import("./langboard.js")).LangboardSession("https://board.example", {
     callTool: async ({ name, arguments: args }) => {
       calls.push({ name, args });
-      return { structuredContent: { projects: [{ uid: "Board000001", title: "Twizzer" }] } };
+      return { structuredContent: { projects: [{ uid: "Board000001", title: "Tweezer" }] } };
     },
   }, null);
   const favorites = await session.listFavoriteBoards();
-  assert.deepEqual(favorites, [{ uid: "Board000001", title: "Twizzer" }]);
+  assert.deepEqual(favorites, [{ uid: "Board000001", title: "Tweezer" }]);
   assert.deepEqual(calls, [{ name: "get_starred_projects", args: {} }]);
 });

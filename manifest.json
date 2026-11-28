@@ -2,10 +2,10 @@
   "package_version": 1,
   "declaration": {
     "schema_version": 2,
-    "key": "twizzer",
+    "key": "tweezer",
     "version": "0.1.1",
-    "name": "Twizzer",
-    "description": "Select a page element and create a Twizzer issue card in Langboard.",
+    "name": "Tweezer",
+    "description": "Select a page element and create a Tweezer issue card in Langboard.",
     "capabilities": [
       "panels.render",
       "cards.create",
@@ -31,14 +31,14 @@
       }
     },
     "panel": {
-      "url": "https://twizzer.app/panel",
-      "name": "Twizzer",
+      "url": "https://tweezer.app/panel",
+      "name": "Tweezer",
       "icon": "cursor"
     }
   },
   "panel_entry": "panel/index.html",
   "store": {
-    "icon": "panel/assets/twizzer-cursor.svg",
-    "icon_dark": "panel/assets/twizzer-cursor.svg"
+    "icon": "panel/assets/tweezer-picker.svg",
+    "icon_dark": "panel/assets/tweezer-picker.svg"
   }
 }

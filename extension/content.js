@@ -1,6 +1,6 @@
 const scope = globalThis;
-if (!scope.twizzerController) {
-  scope.twizzerController = true;
+if (!scope.tweezerController) {
+  scope.tweezerController = true;
   let picker;
   let restoring;
   const cancel = (event) => {

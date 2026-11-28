@@ -11,7 +11,7 @@ manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
 decl = manifest["declaration"]
 required = {"cards.create", "cards.read", "resources.read", "panels.render"}
 assert manifest["package_version"] == 1
-assert decl["key"] == "twizzer"
+assert decl["key"] == "tweezer"
 assert required.issubset(set(decl["capabilities"]))
 assert decl["resource_types"] == ["site"]
 for field in ("panel_entry", "store"):
@@ -19,7 +19,7 @@ for field in ("panel_entry", "store"):
 for path in (manifest["panel_entry"], manifest["store"]["icon"]):
     target = ROOT / path
     assert target.is_file(), f"missing package file: {path}"
-assert (ROOT / "panel/assets/twizzer-cursor.svg").read_text(encoding="utf-8").startswith("<svg")
+assert (ROOT / "panel/assets/tweezer-picker.svg").read_text(encoding="utf-8").startswith("<svg")
 
 # Keep credentials and private deployment data out of this public package.
 secret_patterns = [
@@ -35,4 +35,4 @@ for name in files.decode("utf-8").split("\0"):
     text = path.read_text(encoding="utf-8", errors="ignore")
     for pattern in secret_patterns:
         assert not pattern.search(text), f"private material pattern in {path}: {pattern.pattern}"
-print("twizzer package valid: declaration, files, icon, and public-data scan")
+print("tweezer package valid: declaration, files, icon, and public-data scan")

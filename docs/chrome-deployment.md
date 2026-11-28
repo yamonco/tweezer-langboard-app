@@ -1,13 +1,13 @@
-# Deploy the Twizzer Chrome extension
+# Deploy the Tweezer Chrome extension
 
-Twizzer ships a Chrome extension and a Langboard catalog package. Install the
+Tweezer ships a Chrome extension and a Langboard catalog package. Install the
 catalog package on the Langboard instance and distribute the extension through
 the Chrome Web Store. Use an unpacked build only for development and QA.
 
 | Artifact | Installer | Source |
 | --- | --- | --- |
-| `twizzer-chrome-<version>.zip` | Chrome Web Store Developer Dashboard | `extension/` |
-| `twizzer-<version>.zip` | Langboard official catalog or administrator package upload | Root app manifest and `panel/` |
+| `tweezer-chrome-<version>.zip` | Chrome Web Store Developer Dashboard | `extension/` |
+| `tweezer-<version>.zip` | Langboard official catalog or administrator package upload | Root app manifest and `panel/` |
 
 ## Build the Chrome ZIP
 
@@ -21,7 +21,7 @@ python3 scripts/validate_package.py
 python3 scripts/package_extension.py
 ```
 
-The build produces `dist/extension/` and `dist/twizzer-chrome-<version>.zip`.
+The build produces `dist/extension/` and `dist/tweezer-chrome-<version>.zip`.
 The ZIP places the MV3 `manifest.json` at its root and contains only extension
 runtime assets. Record the source commit and printed SHA-256 in the release
 notes. Increment `extension/manifest.json`'s version before uploading a Chrome
@@ -35,13 +35,13 @@ Web Store update. Catalog and extension versions can change independently.
 2. Read the installed ID on that page. The current source manifest pins the
    unpacked QA ID `acnaiajbmlbcgdfpecnbcmaaoncnaopi` with a public key.
 3. Configure the Langboard QA host for the installed ID using the settings below.
-   Install the Twizzer catalog package on that host. Grant the app on a QA board,
-   map Backlog, select an approved site resource and obtain an authorized Twizzer
+   Install the Tweezer catalog package on that host. Grant the app on a QA board,
+   map Backlog, select an approved site resource and obtain an authorized Tweezer
    connection credential from the board administrator.
 
 ## Configure Langboard and OAuth
 
-Set the server to the Langboard API HTTPS origin. Twizzer expects the native
+Set the server to the Langboard API HTTPS origin. Tweezer expects the native
 OAuth issuer at `<api-origin>/mcp/oauth` and uses dynamic public-client
 registration with PKCE S256 and the `mcp:access` scope.
 
@@ -67,14 +67,14 @@ connection credentials.
 ## Publish through the Chrome Web Store
 
 1. Use the project's publisher account in the Chrome Developer Dashboard. Create
-   the Twizzer item once. For updates, upload to that same item to preserve the
+   the Tweezer item once. For updates, upload to that same item to preserve the
    production identity.
-2. Upload `dist/twizzer-chrome-<version>.zip`. Confirm the version and the Store
+2. Upload `dist/tweezer-chrome-<version>.zip`. Confirm the version and the Store
    item ID. The generated unpacked QA ID may differ. To test with the Store ID in
    an unpacked build, use that item's public key and verify the actual Chrome ID.
    Update the production OAuth origin and redirect to match before rollout.
 3. Complete the English listing, screenshot assets, privacy disclosures and
-   distribution settings. Explain that Twizzer sends the selected element, issue
+   distribution settings. Explain that Tweezer sends the selected element, issue
    text and both user-reviewed screenshots to the chosen Langboard instance.
    Explain that it requests host access when the user connects to their API.
    Supply a privacy policy and use sample pages and a non-production board in
@@ -89,9 +89,9 @@ and [user data guidance](https://developer.chrome.com/docs/webstore/program-poli
 
 ## Verify the installed release
 
-On an authorized test page, open Twizzer, sign in through Langboard OAuth, select
+On an authorized test page, open Tweezer, sign in through Langboard OAuth, select
 a board and then a page element. Inspect the current-screen and full-page
-previews. Submit one issue and confirm that Langboard shows Twizzer as the owning
+previews. Submit one issue and confirm that Langboard shows Tweezer as the owning
 app. Open both attachments from that card and verify that the full-page image
 includes content below the first viewport. Save the card link and attachment
 identities in the release record. Keep customer screenshots and credentials out

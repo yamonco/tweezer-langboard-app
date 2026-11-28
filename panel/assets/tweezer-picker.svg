@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
-  <title id="title">Twizzer precision picker</title>
+  <title id="title">Tweezer precision picker</title>
   <desc id="desc">Simple violet tweezer with gold precision tips</desc>
   <rect x="8" y="8" width="112" height="112" rx="26" fill="#24133f"/>
   <path d="M38 24 63 104M90 24 65 104" fill="none" stroke="#f3eaff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>

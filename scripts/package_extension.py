@@ -12,7 +12,7 @@ files = {
     manifest["background"]["service_worker"], manifest["side_panel"]["default_path"],
     *manifest["icons"].values(),
 }
-archive_path = SOURCE.parent / f"twizzer-chrome-{manifest['version']}.zip"
+archive_path = SOURCE.parent / f"tweezer-chrome-{manifest['version']}.zip"
 contents = [(name, (SOURCE / name).read_bytes()) for name in sorted(files)]
 with ZipFile(archive_path, "w") as archive:
     for name, data in contents:

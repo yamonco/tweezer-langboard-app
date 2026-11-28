@@ -67,7 +67,7 @@ export async function connectLangboard(origin) {
   const scope = "mcp:access";
   const registration = await request(metadata.registration_endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_name: "Twizzer", redirect_uris: [redirect], token_endpoint_auth_method: "none",
+    body: JSON.stringify({ client_name: "Tweezer", redirect_uris: [redirect], token_endpoint_auth_method: "none",
       grant_types: ["authorization_code"], response_types: ["code"], scope }),
   });
   if (typeof registration.client_id !== "string" || !registration.client_id) throw new LangboardError("OAuth client registration failed.", { code: "oauth_registration" });
@@ -92,7 +92,7 @@ export async function connectLangboard(origin) {
       redirect_uri: redirect, code, code_verifier: verifier, resource: base + "/stream" }),
   });
   if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new LangboardError("Langboard OAuth returned no access token.", { code: "oauth_token" });
-  const client = new Client({ name: "Twizzer", version: "0.1.0" });
+  const client = new Client({ name: "Tweezer", version: "0.1.0" });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(base + "/stream"), {
       requestInit: { credentials: "omit", redirect: "error", headers: { Authorization: `Bearer ${tokens.access_token}` } },
