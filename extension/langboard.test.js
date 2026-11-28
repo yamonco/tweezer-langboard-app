@@ -49,12 +49,12 @@ test("the app connection contract pages resources and reads an owned card", asyn
       attachments: [{ uid: "Media000001", name: "current.jpg" }], next_offset: null });
   });
   const session = new LangboardSession("https://board.example", null, null);
-  const resources = await session.listResources("connection-token", "Board000001");
+  const resources = await session.listResources("fixture-token", "Board000001");
   assert.equal(resources.items[0].resource_uid, "Site0000001");
-  const card = await session.readAppCard("connection-token", "Board000001", "Card0000001");
+  const card = await session.readAppCard("fixture-token", "Board000001", "Card0000001");
   assert.equal(card.title, "Selected element");
-  assert.equal(requests[0].options.headers.Authorization, "Bearer connection-token");
-  assert.equal(requests[1].options.headers.Authorization, "Bearer connection-token");
+  assert.equal(requests[0].options.headers.Authorization, "Bearer fixture-token");
+  assert.equal(requests[1].options.headers.Authorization, "Bearer fixture-token");
 });
 
 test("app card creation preserves the stable identity and sends only the app credential", async (context) => {
@@ -64,12 +64,12 @@ test("app card creation preserves the stable identity and sends only the app cre
     return Response.json({ card_uid: "Card0000001", created: true, receipt_uid: "Receipt00001" }, { status: 201 });
   });
   const session = new LangboardSession("https://board.example", null, null);
-  const receipt = await session.createAppCard("connection-token", "Board000001", {
+  const receipt = await session.createAppCard("fixture-token", "Board000001", {
     resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
     description: "Details", card_type: "element_feedback",
   });
   assert.equal(receipt.card_uid, "Card0000001");
-  assert.equal(request.options.headers.Authorization, "Bearer connection-token");
+  assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
   assert.deepEqual(JSON.parse(request.options.body), {
     resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
     description: "Details", card_type: "element_feedback",
