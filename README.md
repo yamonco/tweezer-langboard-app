@@ -2,6 +2,17 @@
 
 Twizzer is a standalone Langboard external app. It has no FractalOps runtime dependency.
 
+## Ownership and catalog boundary
+
+This repository is the canonical public source for Twizzer. Goldenbase and FractalOps are not build, runtime, or release dependencies. The Langboard server owns the official catalog projection in its own repository. A catalog change references a tagged Twizzer release asset and its SHA-256 digest, then is reviewed and merged by Langboard maintainers. Twizzer source changes stay in this repository.
+
+Release flow:
+
+1. Build and validate the package and MV3 extension in this repository.
+2. Create a signed/tagged release asset from the package build.
+3. Submit the Langboard catalog projection with the exact repository, tag, asset name, and digest.
+4. Install the approved package on a board, grant board capabilities, select a site resource, and issue a connection credential separately.
+
 ## Chrome extension
 
 Build with Node.js 22 or later.
