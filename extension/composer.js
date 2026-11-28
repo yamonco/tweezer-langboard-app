@@ -1,18 +1,21 @@
 import { capturePage } from "./capture.js";
-import { apiOrigin, call, connectLangboard, createIssue, findAttachment } from "./langboard.js";
+import { apiOrigin, connectSdk } from "./langboard.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
 const feedback = byId("feedback");
 const signIn = connection.querySelector("button");
 const board = byId("board");
+const resource = byId("resource");
+const credential = byId("credential");
+const loadResources = byId("load-resources");
 const submit = byId("submit");
 const status = byId("status");
 const pick = byId("pick");
 const previews = byId("previews");
 const fields = ["board", "resource", "title", "details"].map(byId);
 const uid = /^[A-Za-z0-9]{11}$/;
-let client;
+let session;
 let origin;
 let pendingTab;
 let selection;
@@ -26,7 +29,7 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : "The operation failed.";
 }
 function updateSubmit() {
-  submit.disabled = submitting || !client || images.length !== 2 || images.some((item) => item.status !== "complete");
+  submit.disabled = submitting || !session || images.length !== 2 || images.some((item) => item.status !== "complete");
 }
 function resetCapture() {
   selection = null;
@@ -66,22 +69,22 @@ connection.addEventListener("submit", async (event) => {
     if (draft && target !== origin) throw new Error("Sign in to the same Langboard API to finish this card.");
     if (!(await chrome.permissions.request({ origins: [target + "/*"] }))) throw new Error("Langboard host permission was declined.");
     report("Signing in to Langboard…");
-    const nextClient = await connectLangboard(target);
+    const nextSession = await connectSdk(target);
     try {
-      const result = await call(nextClient, "get_projects", {});
-      if (!Array.isArray(result?.projects)) throw new Error("Langboard did not return your boards.");
-      const projects = result.projects.filter((item) => uid.test(item?.uid ?? "") && typeof item.title === "string");
+      const projects = await nextSession.listBoards();
       if (draft && !projects.some((item) => item.uid === draft.board)) throw new Error("This account cannot access the draft’s board.");
-      await client?.close().catch(() => {});
-      client = nextClient;
-      if (origin !== target) byId("credential").value = "";
+      await session?.close().catch(() => {});
+      session = nextSession;
+      if (origin !== target) credential.value = "";
       origin = target;
       board.replaceChildren(new Option("Choose a board", ""), ...projects.map((item) => new Option(item.title, item.uid)));
       board.value = draft?.board ?? "";
+      resource.replaceChildren(new Option("Load resources after selecting a board", ""));
+      resource.disabled = true;
       feedback.hidden = false;
       report(projects.length ? "Signed in. Select a board to send feedback." : "This account has no available boards.");
     } catch (error) {
-      await nextClient.close().catch(() => {});
+      await nextSession.close().catch(() => {});
       throw error;
     }
   } catch (error) {
@@ -90,6 +93,33 @@ connection.addEventListener("submit", async (event) => {
     signIn.disabled = false;
     updateSubmit();
   }
+});
+
+loadResources.addEventListener("click", async () => {
+  if (!session || !uid.test(board.value) || !credential.value.trim()) return;
+  loadResources.disabled = true;
+  resource.disabled = true;
+  try {
+    report("Loading approved site resources…");
+    const page = await session.listResources(credential.value.trim(), board.value);
+    const sites = page.items.filter((item) => item.resource_type === "site" && uid.test(item.resource_uid));
+    resource.replaceChildren(new Option("Choose an approved site", ""), ...sites.map((item) => {
+      const label = item.external_resource_id || item.resource_uid;
+      return new Option(label, item.resource_uid);
+    }));
+    resource.disabled = sites.length === 0;
+    report(sites.length ? "Choose the approved site resource." : "No approved site resources are available for this connection.");
+  } catch (error) {
+    report(errorMessage(error));
+  } finally {
+    loadResources.disabled = false;
+    updateSubmit();
+  }
+});
+
+board.addEventListener("change", () => {
+  resource.replaceChildren(new Option("Load resources after selecting a board", ""));
+  resource.disabled = true;
 });
 
 pick.addEventListener("click", async () => {
@@ -157,18 +187,18 @@ feedback.addEventListener("submit", async (event) => {
   try {
     if (!draft.card) {
       report("Creating the app card…");
-      draft.card = await createIssue(origin, byId("credential").value, draft.board, draft.issue);
+      const receipt = await session.createAppCard(credential.value.trim(), draft.board, draft.issue);
+      draft.card = receipt.card_uid;
     }
     for (const image of images) {
       const filename = `twizzer-${draft.issue.external_id}-${image.kind}.jpg`;
-      const exists = () => findAttachment(client, draft.board, draft.card, filename);
+      const exists = async () => (await session.listAttachments(draft.board, draft.card)).find((item) => item.name === filename || item.filename === filename);
       if (await exists()) continue;
       if (uncertainUploads.has(filename)) throw new Error(`Upload still unconfirmed for ${image.kind}. Check the card attachments.`);
       report(`Uploading ${image.kind === "viewport" ? "the current screen" : "the full page"}…`);
       uncertainUploads.add(filename);
       try {
-        await call(client, "update_card", { project_uid: draft.board, card_uid: draft.card,
-          change: { action: "attachment_upload", filename, file_data_base64: image.data_url.split(",", 2)[1] } });
+        await session.uploadAttachment(draft.board, draft.card, filename, image.data_url.split(",", 2)[1]);
       } catch (error) {
         if (!(await exists())) throw error;
       }
@@ -194,5 +224,5 @@ feedback.addEventListener("submit", async (event) => {
 
 window.addEventListener("pagehide", () => {
   if (pendingTab) void chrome.tabs.sendMessage(pendingTab.id, { type: "picker:off" }).catch(() => {});
-  void client?.close().catch(() => {});
+  void session?.close().catch(() => {});
 }, { once: true });

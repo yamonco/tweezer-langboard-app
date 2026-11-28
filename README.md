@@ -20,6 +20,8 @@ The extension requires the Langboard OAuth server at `/mcp/oauth`, dynamic publi
 
 See the [Chrome deployment guide](docs/chrome-deployment.md) for release packaging, OAuth configuration, and Chrome Web Store publication.
 
+The browser SDK boundary is documented in [Langboard SDK contract](docs/sdk-contract.md). Twizzer has no dedicated server. Human native OAuth and app connection credentials remain separate, while board discovery, app-card creation, resource reads, and attachment readback use the shared Langboard contracts.
+
 ## Catalog package
 
 `manifest.json` is a portable Langboard app package. `panel/assets/twizzer-cursor.svg` is the purple cursor app icon. The package contains no credentials, tenant identifiers, private URLs, or customer data.

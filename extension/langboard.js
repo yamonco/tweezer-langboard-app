@@ -1,6 +1,18 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+const uidPattern = /^[A-Za-z0-9]{11}$/;
+
+export class LangboardError extends Error {
+  constructor(message, { status = 0, code = "langboard_error", cause } = {}) {
+    super(message);
+    this.name = "LangboardError";
+    this.status = status;
+    this.code = code;
+    if (cause) this.cause = cause;
+  }
+}
+
 export function apiOrigin(address) {
   const url = new URL(address.trim());
   if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
@@ -10,15 +22,36 @@ export function apiOrigin(address) {
 }
 
 async function request(url, options = {}) {
-  const response = await fetch(url, {
-    ...options, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error(`Langboard returned HTTP ${response.status}.`);
-  return response.json();
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    throw new LangboardError("Langboard could not be reached.", { code: "network_error", cause: error });
+  }
+  const text = await response.text();
+  let body;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  if (!response.ok) {
+    const detail = typeof body?.detail === "string" ? ` ${body.detail}` : "";
+    throw new LangboardError(`Langboard returned HTTP ${response.status}.${detail}`, { status: response.status });
+  }
+  return body;
 }
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function requireUid(value, label) {
+  if (!uidPattern.test(value ?? "")) throw new LangboardError(`${label} must be a native 11-character UID.`, { code: "invalid_uid" });
+  return value;
+}
+
+function validateBoards(result) {
+  if (!Array.isArray(result?.projects)) throw new LangboardError("Langboard did not return your boards.", { code: "invalid_boards" });
+  return result.projects.filter((item) => uidPattern.test(item?.uid ?? "") && typeof item.title === "string");
 }
 
 export async function connectLangboard(origin) {
@@ -28,7 +61,7 @@ export async function connectLangboard(origin) {
   if (metadata.issuer !== base || metadata.registration_endpoint !== base + "/register"
       || metadata.authorization_endpoint !== base + "/authorize" || metadata.token_endpoint !== base + "/token"
       || !metadata.scopes_supported?.includes("mcp:access")) {
-    throw new Error("The Langboard OAuth discovery response is incompatible.");
+    throw new LangboardError("The Langboard OAuth discovery response is incompatible.", { code: "oauth_contract" });
   }
   const redirect = chrome.identity.getRedirectURL("callback");
   const scope = "mcp:access";
@@ -37,7 +70,7 @@ export async function connectLangboard(origin) {
     body: JSON.stringify({ client_name: "Twizzer", redirect_uris: [redirect], token_endpoint_auth_method: "none",
       grant_types: ["authorization_code"], response_types: ["code"], scope }),
   });
-  if (typeof registration.client_id !== "string" || !registration.client_id) throw new Error("OAuth client registration failed.");
+  if (typeof registration.client_id !== "string" || !registration.client_id) throw new LangboardError("OAuth client registration failed.", { code: "oauth_registration" });
   const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
   const state = random();
   const verifier = random();
@@ -52,13 +85,13 @@ export async function connectLangboard(origin) {
   if (callback.origin !== expected.origin || callback.pathname !== expected.pathname || callback.searchParams.get("state") !== state
       || !code || callback.searchParams.has("error")
       || ((issuer || metadata.authorization_response_iss_parameter_supported) && issuer !== metadata.issuer)) {
-    throw new Error("Langboard OAuth callback could not be verified.");
+    throw new LangboardError("Langboard OAuth callback could not be verified.", { code: "oauth_callback" });
   }
   const tokens = await request(metadata.token_endpoint, {
     method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", client_id: registration.client_id,
       redirect_uri: redirect, code, code_verifier: verifier, resource: base + "/stream" }),
   });
-  if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new Error("Langboard OAuth returned no access token.");
+  if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new LangboardError("Langboard OAuth returned no access token.", { code: "oauth_token" });
   const client = new Client({ name: "Twizzer", version: "0.1.0" });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(base + "/stream"), {
@@ -73,32 +106,115 @@ export async function connectLangboard(origin) {
 
 export async function call(client, name, args) {
   const result = await client.callTool({ name, arguments: args });
-  if (result.isError) throw new Error(`Langboard rejected ${name}. Check your board permissions or sign in again.`);
+  if (result.isError) throw new LangboardError(`Langboard rejected ${name}. Check your board permissions or sign in again.`, { code: "native_command_rejected" });
   return result.structuredContent ?? JSON.parse(result.content.find((item) => item.type === "text")?.text ?? "null");
 }
 
-export async function createIssue(origin, connectionCredential, board, issue) {
-  const result = await request(`${origin}/apps/v1/boards/${board}/cards`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${connectionCredential}` },
-    body: JSON.stringify(issue),
-  });
-  if (!/^[A-Za-z0-9]{11}$/.test(result.card_uid ?? "") || typeof result.created !== "boolean") {
-    throw new Error("Card creation receipt was unavailable. Retry this same draft to reconcile the result.");
+/**
+ * Browser-side Langboard SDK facade.
+ *
+ * Human OAuth and app-connection credentials remain separate by design. OAuth
+ * owns board discovery and native card mutations. App credentials own app-card
+ * creation, resource reads and app-card readback. No mutation is retried after
+ * an unknown response. Callers reconcile by reading the original identity.
+ */
+export class LangboardSession {
+  constructor(origin, client, accessToken) {
+    this.origin = origin;
+    this.client = client;
+    this.accessToken = accessToken;
   }
+
+  async listBoards(query) {
+    return validateBoards(await call(this.client, "get_projects", query ? { query } : {}));
+  }
+
+  async listResources(connectionCredential, board, { limit = 25, after } = {}) {
+    requireUid(board, "Board");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new LangboardError("Resource page limit must be between 1 and 50.", { code: "invalid_page" });
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (after) params.set("after", requireUid(after, "Resource cursor"));
+    const result = await request(`${this.origin}/apps/v1/boards/${board}/resources?${params}`, {
+      headers: { Authorization: `Bearer ${connectionCredential}` },
+    });
+    if (!Array.isArray(result?.items) || typeof result.connection_uid !== "string" || !(result.next_cursor === null || typeof result.next_cursor === "string")) {
+      throw new LangboardError("Langboard returned an invalid resource page.", { code: "invalid_resources" });
+    }
+    return result;
+  }
+
+  async createAppCard(connectionCredential, board, issue) {
+    requireUid(board, "Board");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    if (!issue || typeof issue !== "object") throw new LangboardError("Card input is required.", { code: "invalid_card" });
+    requireUid(issue.resource_uid, "Resource");
+    if (typeof issue.external_id !== "string" || !issue.external_id || issue.external_id.length > 200) throw new LangboardError("A stable external card identity is required.", { code: "invalid_card" });
+    if (typeof issue.title !== "string" || !issue.title.trim() || issue.title.length > 200) throw new LangboardError("A card title is required.", { code: "invalid_card" });
+    const result = await request(`${this.origin}/apps/v1/boards/${board}/cards`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${connectionCredential}` },
+      body: JSON.stringify(issue),
+    });
+    if (!uidPattern.test(result?.card_uid ?? "") || typeof result.created !== "boolean") {
+      throw new LangboardError("Card creation receipt was unavailable. Read the original external ID before retrying.", { code: "unknown_mutation" });
+    }
+    return result;
+  }
+
+  async readAppCard(connectionCredential, board, card, { offset = 0, limit = 16000 } = {}) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 16000) throw new LangboardError("Invalid card read window.", { code: "invalid_page" });
+    return request(`${this.origin}/apps/v1/boards/${board}/cards/${card}?offset=${offset}&limit=${limit}`, {
+      headers: { Authorization: `Bearer ${connectionCredential}` },
+    });
+  }
+
+  async uploadAttachment(board, card, filename, fileDataBase64) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!filename || typeof filename !== "string" || !fileDataBase64 || typeof fileDataBase64 !== "string") throw new LangboardError("Attachment filename and data are required.", { code: "invalid_attachment" });
+    return call(this.client, "update_card", { project_uid: board, card_uid: card,
+      change: { action: "attachment_upload", filename, file_data_base64: fileDataBase64 } });
+  }
+
+  async listAttachments(board, card) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    return findAttachmentPage(this.client, board, card);
+  }
+
+  close() { return this.client?.close(); }
+}
+
+export async function connectSdk(origin) {
+  const client = await connectLangboard(origin);
+  return new LangboardSession(origin, client, null);
+}
+
+export async function createIssue(origin, connectionCredential, board, issue) {
+  const session = new LangboardSession(origin, null, null);
+  const result = await session.createAppCard(connectionCredential, board, issue);
   return result.card_uid;
 }
 
-export async function findAttachment(client, board, card, filename) {
+async function findAttachmentPage(client, board, card) {
   let cursor;
+  const items = [];
   do {
     const bundle = await call(client, "get_card_bundle", {
       project_uid: board, card_uid: card, include: ["attachments"], ...(cursor ? {section_cursor: cursor} : {}),
     });
     const page = cursor ? bundle?.continuation?.page : bundle?.card?.attachments;
-    if (!Array.isArray(page?.items)) throw new Error("Langboard did not return the card attachment list.");
-    const item = page.items.find((entry) => (entry.name === filename || entry.filename === filename) && /^[A-Za-z0-9]{11}$/.test(entry.uid ?? ""));
-    if (item) return item;
+    if (!Array.isArray(page?.items)) throw new LangboardError("Langboard did not return the card attachment list.", { code: "invalid_attachments" });
+    items.push(...page.items.filter((entry) => uidPattern.test(entry?.uid ?? "")));
     cursor = page.next_cursor;
   } while (cursor);
+  return items;
+}
+
+export async function findAttachment(client, board, card, filename) {
+  const items = await findAttachmentPage(client, board, card);
+  return items.find((entry) => entry.name === filename || entry.filename === filename);
 }

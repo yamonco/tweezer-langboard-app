@@ -18,10 +18,13 @@
   <form id="feedback" class="space-y-3" hidden>
     <label for="board" class="label">Board</label>
     <select id="board" class="select w-full" required></select>
-    <label for="resource" class="label">Approved site resource ID</label>
-    <input id="resource" class="input w-full" pattern="[A-Za-z0-9]{11}" required>
-    <label for="credential" class="label">Twizzer connection credential</label>
+    <label for="credential" class="label">Twizzer app connection credential</label>
     <input id="credential" class="input w-full" type="password" autocomplete="off" maxlength="248" required>
+    <button id="load-resources" class="btn btn-outline w-full" type="button">Load approved site resources</button>
+    <label for="resource" class="label">Approved site resource</label>
+    <select id="resource" class="select w-full" required disabled>
+      <option value="">Load resources after selecting a board</option>
+    </select>
     <button id="pick" class="btn w-full" type="button">Select page element</button>
     <output id="selection" class="block text-sm"></output>
     <label for="title" class="label">Issue title</label>

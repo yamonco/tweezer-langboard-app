@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, createIssue, findAttachment } from "./langboard.js";
+import { apiOrigin, createIssue, findAttachment, LangboardSession } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -35,4 +35,43 @@ test("attachment reconciliation follows the native continuation and checks ident
   } };
   assert.deepEqual(await findAttachment(client, "Board000001", "Card0000001", attachment.filename), attachment);
   assert.equal(await findAttachment(client, "Board000001", "Card0000001", "missing.jpg"), undefined);
+});
+
+test("the app connection contract pages resources and reads an owned card", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url, options });
+    if (url.includes("/resources?")) {
+      return Response.json({ schema_version: 1, connection_uid: "Conn000001", binding_revision: "1".repeat(64),
+        items: [{ resource_uid: "Site0000001", resource_type: "site", external_resource_id: "portal", access_revision: 1, health: "unknown" }], next_cursor: null });
+    }
+    return Response.json({ card_uid: "Card0000001", title: "Selected element", ownership_revision: 1,
+      attachments: [{ uid: "Media000001", name: "current.jpg" }], next_offset: null });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const resources = await session.listResources("connection-token", "Board000001");
+  assert.equal(resources.items[0].resource_uid, "Site0000001");
+  const card = await session.readAppCard("connection-token", "Board000001", "Card0000001");
+  assert.equal(card.title, "Selected element");
+  assert.equal(requests[0].options.headers.Authorization, "Bearer connection-token");
+  assert.equal(requests[1].options.headers.Authorization, "Bearer connection-token");
+});
+
+test("app card creation preserves the stable identity and sends only the app credential", async (context) => {
+  let request;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    request = { url, options };
+    return Response.json({ card_uid: "Card0000001", created: true, receipt_uid: "Receipt00001" }, { status: 201 });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const receipt = await session.createAppCard("connection-token", "Board000001", {
+    resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
+    description: "Details", card_type: "element_feedback",
+  });
+  assert.equal(receipt.card_uid, "Card0000001");
+  assert.equal(request.options.headers.Authorization, "Bearer connection-token");
+  assert.deepEqual(JSON.parse(request.options.body), {
+    resource_uid: "Site0000001", external_id: "twizzer-issue-1", title: "Selected element",
+    description: "Details", card_type: "element_feedback",
+  });
 });
