@@ -75,3 +75,16 @@ test("app card creation preserves the stable identity and sends only the app cre
     description: "Details", card_type: "element_feedback",
   });
 });
+
+test("native OAuth board discovery can read starred boards separately", async () => {
+  const calls = [];
+  const session = new (await import("./langboard.js")).LangboardSession("https://board.example", {
+    callTool: async ({ name, arguments: args }) => {
+      calls.push({ name, args });
+      return { structuredContent: { projects: [{ uid: "Board000001", title: "Twizzer" }] } };
+    },
+  }, null);
+  const favorites = await session.listFavoriteBoards();
+  assert.deepEqual(favorites, [{ uid: "Board000001", title: "Twizzer" }]);
+  assert.deepEqual(calls, [{ name: "get_starred_projects", args: {} }]);
+});
