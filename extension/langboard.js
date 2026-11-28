@@ -129,6 +129,10 @@ export class LangboardSession {
     return validateBoards(await call(this.client, "get_projects", query ? { query } : {}));
   }
 
+  async listFavoriteBoards() {
+    return validateBoards(await call(this.client, "get_starred_projects", {}));
+  }
+
   async listResources(connectionCredential, board, { limit = 25, after } = {}) {
     requireUid(board, "Board");
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });

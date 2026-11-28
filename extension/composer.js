@@ -6,6 +6,8 @@ const connection = byId("connection");
 const feedback = byId("feedback");
 const signIn = connection.querySelector("button");
 const board = byId("board");
+const siteMap = byId("site-map");
+const rememberSite = byId("remember-site");
 const resource = byId("resource");
 const credential = byId("credential");
 const loadResources = byId("load-resources");
@@ -17,6 +19,7 @@ const fields = ["board", "resource", "title", "details"].map(byId);
 const uid = /^[A-Za-z0-9]{11}$/;
 let session;
 let origin;
+let siteHost;
 let pendingTab;
 let selection;
 let images = [];
@@ -59,6 +62,53 @@ async function activeTab() {
   return tab;
 }
 
+async function readSiteHost() {
+  const tab = await activeTab();
+  try { return new URL(tab?.url ?? "").hostname; } catch { return ""; }
+}
+
+async function readSiteBoard(host) {
+  if (!host) return "";
+  const stored = await chrome.storage.local.get("twizzer.siteBoards");
+  return stored["twizzer.siteBoards"]?.[host] ?? "";
+}
+
+async function rememberSiteBoard(host, boardUid) {
+  if (!host || !uid.test(boardUid)) return;
+  const stored = await chrome.storage.local.get("twizzer.siteBoards");
+  await chrome.storage.local.set({ "twizzer.siteBoards": { ...(stored["twizzer.siteBoards"] ?? {}), [host]: boardUid } });
+}
+
+function renderBoards(projects, favorites, selectedUid) {
+  const byUid = new Map(projects.map((item) => [item.uid, item]));
+  const favoriteUids = new Set(favorites.map((item) => item.uid));
+  const favoriteItems = favorites.filter((item) => byUid.has(item.uid));
+  const otherItems = projects.filter((item) => !favoriteUids.has(item.uid));
+  const options = [new Option("Choose a board", "")];
+  if (favoriteItems.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Favorites";
+    favoriteItems.forEach((item) => group.append(new Option(item.title, item.uid)));
+    options.push(group);
+  }
+  if (otherItems.length) {
+    const group = document.createElement("optgroup");
+    group.label = "All accessible boards";
+    otherItems.forEach((item) => group.append(new Option(item.title, item.uid)));
+    options.push(group);
+  }
+  board.replaceChildren(...options);
+  board.value = byUid.has(selectedUid) ? selectedUid : "";
+}
+
+async function refreshSiteMapping() {
+  siteHost = await readSiteHost();
+  const remembered = await readSiteBoard(siteHost);
+  siteMap.textContent = siteHost ? `Current site: ${siteHost}` : "Current site: open an HTTP(S) page";
+  rememberSite.checked = Boolean(remembered && remembered === board.value);
+  return remembered;
+}
+
 connection.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submitting) return;
@@ -71,18 +121,22 @@ connection.addEventListener("submit", async (event) => {
     report("Signing in to Langboard…");
     const nextSession = await connectSdk(target);
     try {
-      const projects = await nextSession.listBoards();
+      const [projects, favoritesResult] = await Promise.all([
+        nextSession.listBoards(),
+        nextSession.listFavoriteBoards().catch(() => []),
+      ]);
       if (draft && !projects.some((item) => item.uid === draft.board)) throw new Error("This account cannot access the draft’s board.");
       await session?.close().catch(() => {});
       session = nextSession;
       if (origin !== target) credential.value = "";
       origin = target;
-      board.replaceChildren(new Option("Choose a board", ""), ...projects.map((item) => new Option(item.title, item.uid)));
-      board.value = draft?.board ?? "";
+      const remembered = await refreshSiteMapping();
+      renderBoards(projects, favoritesResult, draft?.board ?? remembered);
+      rememberSite.checked = Boolean(remembered && remembered === board.value);
       resource.replaceChildren(new Option("Load resources after selecting a board", ""));
       resource.disabled = true;
       feedback.hidden = false;
-      report(projects.length ? "Signed in. Select a board to send feedback." : "This account has no available boards.");
+      report(projects.length ? `Signed in. ${favoritesResult.length} favorites and ${projects.length} accessible boards loaded.` : "This account has no available boards.");
     } catch (error) {
       await nextSession.close().catch(() => {});
       throw error;
@@ -120,6 +174,13 @@ loadResources.addEventListener("click", async () => {
 board.addEventListener("change", () => {
   resource.replaceChildren(new Option("Load resources after selecting a board", ""));
   resource.disabled = true;
+  rememberSite.checked = false;
+});
+
+rememberSite.addEventListener("change", async () => {
+  if (!rememberSite.checked) return;
+  await rememberSiteBoard(siteHost, board.value);
+  report(siteHost ? `Remembered ${siteHost} → selected board.` : "Open an HTTP(S) page before remembering a site.");
 });
 
 pick.addEventListener("click", async () => {

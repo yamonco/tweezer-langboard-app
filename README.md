@@ -22,6 +22,8 @@ See the [Chrome deployment guide](docs/chrome-deployment.md) for release packagi
 
 The browser SDK boundary is documented in [Langboard SDK contract](docs/sdk-contract.md). Twizzer has no dedicated server. Human native OAuth and app connection credentials remain separate, while board discovery, app-card creation, resource reads, and attachment readback use the shared Langboard contracts.
 
+After native OAuth, Twizzer loads both the user's starred boards and all boards visible to that account. The selected board controls where the card is created. The optional site-memory switch stores only a hostname-to-board UID mapping in Chrome local storage. It stores no access token, app credential, page content or screenshot. A remembered mapping is only a suggestion and is revalidated against the current board list after every sign-in.
+
 ## Catalog package
 
 `manifest.json` is a portable Langboard app package. `panel/assets/twizzer-cursor.svg` is the purple cursor app icon. The package contains no credentials, tenant identifiers, private URLs, or customer data.

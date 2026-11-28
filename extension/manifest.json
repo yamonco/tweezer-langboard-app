@@ -7,7 +7,8 @@
     "activeTab",
     "scripting",
     "sidePanel",
-    "identity"
+    "identity",
+    "storage"
   ],
   "optional_host_permissions": [
     "https://*/*"

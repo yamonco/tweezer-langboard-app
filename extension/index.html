@@ -18,6 +18,13 @@
   <form id="feedback" class="space-y-3" hidden>
     <label for="board" class="label">Board</label>
     <select id="board" class="select w-full" required></select>
+    <div class="rounded-box border border-base-300 bg-base-200/40 p-3 text-sm">
+      <p id="site-map" class="mb-2">Current site: checking…</p>
+      <label class="label cursor-pointer justify-start gap-2 p-0">
+        <input id="remember-site" class="checkbox checkbox-sm" type="checkbox">
+        <span>Remember this site → selected board</span>
+      </label>
+    </div>
     <label for="credential" class="label">Twizzer app connection credential</label>
     <input id="credential" class="input w-full" type="password" autocomplete="off" maxlength="248" required>
     <button id="load-resources" class="btn btn-outline w-full" type="button">Load approved site resources</button>
