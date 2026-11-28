@@ -1,12 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
-  <title id="title">Twizzer cursor</title>
-  <desc id="desc">Purple pointer cursor with a small gold target mark</desc>
+  <title id="title">Twizzer precision picker</title>
+  <desc id="desc">High-contrast violet tweezers with gold selection tips</desc>
   <defs>
-    <linearGradient id="cursor" x1="22" y1="12" x2="96" y2="112" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#a855f7"/><stop offset="1" stop-color="#6d28d9"/>
-    </linearGradient>
+    <linearGradient id="arm" x1="24" y1="20" x2="94" y2="103" gradientUnits="userSpaceOnUse"><stop stop-color="#d8b4ff"/><stop offset=".42" stop-color="#9b55f5"/><stop offset="1" stop-color="#5520b7"/></linearGradient>
+    <linearGradient id="tip" x1="48" y1="72" x2="78" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#ffe7a1"/><stop offset="1" stop-color="#e7a92f"/></linearGradient>
   </defs>
-  <path d="M18 8 25 99l25-21 17 35 14-7-17-35 33-3L18 8Z" fill="url(#cursor)" stroke="#f5d76e" stroke-width="5" stroke-linejoin="round"/>
-  <circle cx="90" cy="25" r="9" fill="#f5d76e"/>
-  <path d="M90 18v14M83 25h14" stroke="#4c1d95" stroke-width="3" stroke-linecap="round"/>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="#1d1235"/>
+  <path d="M59 18c-6-2-12 1-15 7L23 77c-3 7 0 14 6 17 6 3 13 0 16-6l22-42-8-28Z" fill="url(#arm)" stroke="#f2e8ff" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M69 18c6-2 12 1 15 7l21 52c3 7 0 14-6 17-6 3-13 0-16-6L61 46l8-28Z" fill="url(#arm)" stroke="#f2e8ff" stroke-width="4" stroke-linejoin="round"/>
+  <path d="m45 88 22-42 3 12-14 35c-2 5-7 7-11 4Z" fill="url(#tip)" stroke="#7a4313" stroke-width="3" stroke-linejoin="round"/>
+  <path d="m83 88-22-42-3 12 14 35c2 5 7 7 11 4Z" fill="url(#tip)" stroke="#7a4313" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="64" cy="25" r="8" fill="#f7c948" stroke="#7a4313" stroke-width="3"/>
+  <path d="M64 20v10M59 25h10" stroke="#fff4c2" stroke-width="2.5" stroke-linecap="round"/>
 </svg>
