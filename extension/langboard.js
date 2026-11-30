@@ -42,7 +42,8 @@ async function request(url, options = {}) {
   try { body = text ? JSON.parse(text) : null; } catch { body = null; }
   if (!response.ok) {
     const detail = typeof body?.detail === "string" ? ` ${body.detail}` : "";
-    throw new LangboardError(`Langboard returned HTTP ${response.status}.${detail}`, { status: response.status });
+    const code = response.status === 401 || response.status === 403 ? "auth_expired" : "http_error";
+    throw new LangboardError(`Langboard returned HTTP ${response.status}.${detail}`, { status: response.status, code });
   }
   return body;
 }
@@ -111,8 +112,24 @@ export async function connectLangboard(origin) {
 }
 
 export async function call(client, name, args) {
-  const result = await client.callTool({ name, arguments: args });
-  if (result.isError) throw new LangboardError(`Langboard rejected ${name}. Check your board permissions or sign in again.`, { code: "native_command_rejected" });
+  let result;
+  try {
+    result = await client.callTool({ name, arguments: args });
+  } catch (error) {
+    const status = Number(error?.status ?? error?.cause?.status ?? 0);
+    if (status === 401 || status === 403) {
+      throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { status, code: "auth_expired", cause: error });
+    }
+    throw error;
+  }
+  if (result.isError) {
+    const text = result.content?.find((item) => item.type === "text")?.text ?? "";
+    const authFailure = /401|403|unauthori[sz]ed|forbidden|expired/i.test(text);
+    throw new LangboardError(authFailure
+      ? "Your Langboard session expired or no longer has this permission. Sign in again."
+      : `Langboard rejected ${name}. Check your board permissions or sign in again.`,
+    { code: authFailure ? "auth_expired" : "native_command_rejected", status: authFailure ? 401 : 0 });
+  }
   return result.structuredContent ?? JSON.parse(result.content.find((item) => item.type === "text")?.text ?? "null");
 }
 

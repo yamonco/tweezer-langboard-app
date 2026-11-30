@@ -30,6 +30,11 @@ function report(message) { status.textContent = message; }
 function errorMessage(error) {
   return error instanceof Error ? error.message : "The operation failed.";
 }
+function reportError(error) {
+  report(error?.code === "auth_expired"
+    ? "Langboard sign-in expired. Sign in again, then retry this draft."
+    : errorMessage(error));
+}
 function updateSubmit() {
   submit.disabled = submitting || !session || images.length !== 2 || images.some((item) => item.status !== "complete");
 }
@@ -141,7 +146,7 @@ connection.addEventListener("submit", async (event) => {
       throw error;
     }
   } catch (error) {
-    report(errorMessage(error));
+    reportError(error);
   } finally {
     signIn.disabled = false;
     updateSubmit();
@@ -163,7 +168,7 @@ loadResources.addEventListener("click", async () => {
     resource.disabled = sites.length === 0;
     report(sites.length ? "Choose the approved site resource." : "No approved site resources are available for this connection.");
   } catch (error) {
-    report(errorMessage(error));
+    reportError(error);
   } finally {
     loadResources.disabled = false;
     updateSubmit();
@@ -274,7 +279,7 @@ feedback.addEventListener("submit", async (event) => {
     byId("details").value = "";
     report(`App card ${created} created. Both attachments are on the card.`);
   } catch (error) {
-    report(draft.card ? `App card ${draft.card}. ${errorMessage(error)}` : errorMessage(error));
+    report(draft.card ? `App card ${draft.card}. ${error?.code === "auth_expired" ? "Sign in again to continue this draft." : errorMessage(error)}` : errorMessage(error));
   } finally {
     submitting = false;
     signIn.disabled = false;

@@ -1,12 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, findAttachment, LangboardSession } from "./langboard.js";
+import { apiOrigin, findAttachment, LangboardError, LangboardSession } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
   for (const address of ["http://board.example", "https://user@board.example", "https://board.example/other"]) {
     assert.throws(() => apiOrigin(address));
   }
+});
+
+test("authorization failures carry a recoverable session-expiry code", () => {
+  const error = new LangboardError("expired", { status: 401, code: "auth_expired" });
+  assert.equal(error.status, 401);
+  assert.equal(error.code, "auth_expired");
+});
+
+test("resource reads expose HTTP 401 so the panel can preserve the draft", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ detail: "token expired" }), {
+    status: 401,
+    headers: { "content-type": "application/json" },
+  }));
+  const session = new LangboardSession("https://board.example", null, null);
+  await assert.rejects(
+    session.listResources("expired-token", "Board000001"),
+    (error) => error.code === "auth_expired" && error.status === 401,
+  );
 });
 
 test("app card retries retain the same external identity and API destination", async (context) => {
