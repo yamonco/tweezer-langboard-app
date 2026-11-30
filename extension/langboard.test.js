@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, createIssue, findAttachment, LangboardSession } from "./langboard.js";
+import { apiOrigin, findAttachment, LangboardSession } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -20,8 +20,9 @@ test("app card retries retain the same external identity and API destination", a
     return Response.json({ card_uid: "Card0000001", created: bodies.length === 1 });
   });
   const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample", card_type: "element_feedback" };
-  assert.equal(await createIssue("https://board.example", "fixture", "Board000001", issue), "Card0000001");
-  assert.equal(await createIssue("https://board.example", "fixture", "Board000001", issue), "Card0000001");
+  const session = new LangboardSession("https://board.example", null, null);
+  assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
+  assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.deepEqual(bodies, [issue, issue]);
 });
 

@@ -2,6 +2,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
+const appName = "Tweezer";
+const appVersion = "0.1.1";
+const oauthPath = "/mcp/oauth";
+
+export function isNativeUid(value) {
+  return uidPattern.test(value ?? "");
+}
 
 export class LangboardError extends Error {
   constructor(message, { status = 0, code = "langboard_error", cause } = {}) {
@@ -45,19 +52,18 @@ function base64url(bytes) {
 }
 
 function requireUid(value, label) {
-  if (!uidPattern.test(value ?? "")) throw new LangboardError(`${label} must be a native 11-character UID.`, { code: "invalid_uid" });
+  if (!isNativeUid(value)) throw new LangboardError(`${label} must be a native 11-character UID.`, { code: "invalid_uid" });
   return value;
 }
 
 function validateBoards(result) {
   if (!Array.isArray(result?.projects)) throw new LangboardError("Langboard did not return your boards.", { code: "invalid_boards" });
-  return result.projects.filter((item) => uidPattern.test(item?.uid ?? "") && typeof item.title === "string");
+  return result.projects.filter((item) => isNativeUid(item?.uid) && typeof item.title === "string");
 }
 
 export async function connectLangboard(origin) {
-  const path = "/mcp/oauth";
-  const base = origin + path;
-  const metadata = await request(origin + "/.well-known/oauth-authorization-server" + path);
+  const base = origin + oauthPath;
+  const metadata = await request(origin + "/.well-known/oauth-authorization-server" + oauthPath);
   if (metadata.issuer !== base || metadata.registration_endpoint !== base + "/register"
       || metadata.authorization_endpoint !== base + "/authorize" || metadata.token_endpoint !== base + "/token"
       || !metadata.scopes_supported?.includes("mcp:access")) {
@@ -67,7 +73,7 @@ export async function connectLangboard(origin) {
   const scope = "mcp:access";
   const registration = await request(metadata.registration_endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_name: "Tweezer", redirect_uris: [redirect], token_endpoint_auth_method: "none",
+    body: JSON.stringify({ client_name: appName, redirect_uris: [redirect], token_endpoint_auth_method: "none",
       grant_types: ["authorization_code"], response_types: ["code"], scope }),
   });
   if (typeof registration.client_id !== "string" || !registration.client_id) throw new LangboardError("OAuth client registration failed.", { code: "oauth_registration" });
@@ -92,7 +98,7 @@ export async function connectLangboard(origin) {
       redirect_uri: redirect, code, code_verifier: verifier, resource: base + "/stream" }),
   });
   if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new LangboardError("Langboard OAuth returned no access token.", { code: "oauth_token" });
-  const client = new Client({ name: "Tweezer", version: "0.1.0" });
+  const client = new Client({ name: appName, version: appVersion });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(base + "/stream"), {
       requestInit: { credentials: "omit", redirect: "error", headers: { Authorization: `Bearer ${tokens.access_token}` } },
@@ -159,7 +165,7 @@ export class LangboardSession {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${connectionCredential}` },
       body: JSON.stringify(issue),
     });
-    if (!uidPattern.test(result?.card_uid ?? "") || typeof result.created !== "boolean") {
+    if (!isNativeUid(result?.card_uid) || typeof result.created !== "boolean") {
       throw new LangboardError("Card creation receipt was unavailable. Read the original external ID before retrying.", { code: "unknown_mutation" });
     }
     return result;
@@ -197,12 +203,6 @@ export async function connectSdk(origin) {
   return new LangboardSession(origin, client, null);
 }
 
-export async function createIssue(origin, connectionCredential, board, issue) {
-  const session = new LangboardSession(origin, null, null);
-  const result = await session.createAppCard(connectionCredential, board, issue);
-  return result.card_uid;
-}
-
 async function findAttachmentPage(client, board, card) {
   let cursor;
   const items = [];
@@ -212,7 +212,7 @@ async function findAttachmentPage(client, board, card) {
     });
     const page = cursor ? bundle?.continuation?.page : bundle?.card?.attachments;
     if (!Array.isArray(page?.items)) throw new LangboardError("Langboard did not return the card attachment list.", { code: "invalid_attachments" });
-    items.push(...page.items.filter((entry) => uidPattern.test(entry?.uid ?? "")));
+    items.push(...page.items.filter((entry) => isNativeUid(entry?.uid)));
     cursor = page.next_cursor;
   } while (cursor);
   return items;

@@ -1,5 +1,5 @@
 import { capturePage } from "./capture.js";
-import { apiOrigin, connectSdk } from "./langboard.js";
+import { apiOrigin, connectSdk, isNativeUid } from "./langboard.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
@@ -16,7 +16,6 @@ const status = byId("status");
 const pick = byId("pick");
 const previews = byId("previews");
 const fields = ["board", "resource", "title", "details"].map(byId);
-const uid = /^[A-Za-z0-9]{11}$/;
 let session;
 let origin;
 let siteHost;
@@ -74,7 +73,7 @@ async function readSiteBoard(host) {
 }
 
 async function rememberSiteBoard(host, boardUid) {
-  if (!host || !uid.test(boardUid)) return;
+  if (!host || !isNativeUid(boardUid)) return;
   const stored = await chrome.storage.local.get("tweezer.siteBoards");
   await chrome.storage.local.set({ "tweezer.siteBoards": { ...(stored["tweezer.siteBoards"] ?? {}), [host]: boardUid } });
 }
@@ -150,13 +149,13 @@ connection.addEventListener("submit", async (event) => {
 });
 
 loadResources.addEventListener("click", async () => {
-  if (!session || !uid.test(board.value) || !credential.value.trim()) return;
+  if (!session || !isNativeUid(board.value) || !credential.value.trim()) return;
   loadResources.disabled = true;
   resource.disabled = true;
   try {
     report("Loading approved site resources…");
     const page = await session.listResources(credential.value.trim(), board.value);
-    const sites = page.items.filter((item) => item.resource_type === "site" && uid.test(item.resource_uid));
+    const sites = page.items.filter((item) => item.resource_type === "site" && isNativeUid(item.resource_uid));
     resource.replaceChildren(new Option("Choose an approved site", ""), ...sites.map((item) => {
       const label = item.external_resource_id || item.resource_uid;
       return new Option(label, item.resource_uid);
@@ -228,7 +227,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 feedback.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (submitting || submit.disabled || !uid.test(board.value) || !byId("title").value.trim()) return;
+  if (submitting || submit.disabled || !isNativeUid(board.value) || !byId("title").value.trim()) return;
   submitting = true;
   submit.disabled = true;
   signIn.disabled = true;
