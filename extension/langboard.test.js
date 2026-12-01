@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, findAttachment, LangboardError, LangboardSession, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, findAttachment, LangboardError, LangboardSession, normalizeApiAddress, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
+  assert.equal(normalizeApiAddress(" /https://board.example/ "), "https://board.example/");
+  assert.equal(apiOrigin(" /https://board.example/ "), "https://board.example");
   for (const address of ["http://board.example", "https://user@board.example", "https://board.example/other"]) {
     assert.throws(() => apiOrigin(address));
   }
+  assert.throws(() => apiOrigin(""), /Enter an HTTPS origin/);
 });
 
 test("authorization failures carry a recoverable session-expiry code", () => {

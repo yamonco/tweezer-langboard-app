@@ -28,10 +28,19 @@ export class LangboardError extends Error {
   }
 }
 
+export function normalizeApiAddress(address) {
+  return String(address ?? "").trim().replace(/^\/+?(?=https?:\/\/)/i, "");
+}
+
 export function apiOrigin(address) {
-  const url = new URL(address.trim());
+  let url;
+  try {
+    url = new URL(normalizeApiAddress(address));
+  } catch {
+    throw new Error("Enter an HTTPS origin such as https://api-langboard.yamon.io.");
+  }
   if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("Enter the HTTPS origin of your Langboard API.");
+    throw new Error("Enter an HTTPS origin such as https://api-langboard.yamon.io.");
   }
   return url.origin;
 }

@@ -1,5 +1,5 @@
 import { capturePage } from "./capture.js";
-import { apiOrigin, connectSdk, isNativeUid, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, connectSdk, isNativeUid, normalizeApiAddress, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
@@ -15,6 +15,7 @@ const submit = byId("submit");
 const status = byId("status");
 const pick = byId("pick");
 const previews = byId("previews");
+const server = byId("server");
 const fields = ["board", "resource", "title", "details"].map(byId);
 let session;
 let origin;
@@ -25,6 +26,11 @@ let images = [];
 let draft;
 let submitting = false;
 const uncertainUploads = new Set();
+
+server.addEventListener("input", () => {
+  const normalized = normalizeApiAddress(server.value);
+  if (normalized !== server.value) server.value = normalized;
+});
 
 function report(message) { status.textContent = message; }
 function errorMessage(error) {
@@ -119,7 +125,7 @@ connection.addEventListener("submit", async (event) => {
   signIn.disabled = true;
   submit.disabled = true;
   try {
-    const target = apiOrigin(byId("server").value);
+    const target = apiOrigin(server.value);
     if (draft && target !== origin) throw new Error("Sign in to the same Langboard API to finish this card.");
     if (!(await chrome.permissions.request({ origins: [target + "/*"] }))) throw new Error("Langboard host permission was declined.");
     report("Signing in to Langboard…");
