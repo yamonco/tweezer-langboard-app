@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
 decl = manifest["declaration"]
-required = {"cards.create", "cards.read", "resources.read", "panels.render"}
+required = {"cards.create", "cards.read", "cards.presentation", "resources.read", "panels.render"}
 assert manifest["package_version"] == 1
 assert decl["key"] == "tweezer"
 assert required.issubset(set(decl["capabilities"]))

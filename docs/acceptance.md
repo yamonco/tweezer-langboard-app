@@ -5,6 +5,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 ## Complete in this repository
 
 - Langboard package declaration schema 2 with `panels.render`, `cards.create`, `cards.read`, and `resources.read`.
+- Shared `cards.presentation` capability with `card.presentation.v1` and the `app.tweezer.element_feedback` identity marker.
 - Explicit `card_lifecycle` policy for element feedback cards.
 - Deterministic package build and public-data scan.
 - Purple cursor store icon.

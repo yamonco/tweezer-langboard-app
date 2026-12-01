@@ -22,6 +22,15 @@ The host issues a short-lived connection credential after app approval, board co
 
 The SDK validates the 11-character native IDs, bounded paging, card input, app identity and mutation receipt. The `external_id` remains stable across a retry. A missing creation receipt is an unknown outcome and requires readback before replay.
 
+## App-owned card identity
+
+Langboard owns app-card provenance. `cards.create` records the app key in
+`CardAppOwnership` and its audit trail. Display identity uses the shared SDK
+`card.presentation.v1` metadata contract. Tweezer sends
+`app.tweezer.element_feedback` with the purple `🟣` icon, so Langboard can render
+the small app marker before the card title. This metadata is presentation only.
+Authorization and ownership remain server-side app records.
+
 ## Evidence flow
 
 The selected page element and two capture records stay in the panel until the operation completes. The current screen and full-page image use the human native attachment action because attachment writes remain user-authorized in Langboard. Each upload is followed by `get_card_bundle` readback using the same filename. A partial or missing readback keeps the draft recoverable and prevents a success message.

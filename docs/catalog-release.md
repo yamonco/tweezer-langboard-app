@@ -15,6 +15,10 @@ The Langboard server catalog must pin the exact Tweezer tag, release asset name,
 
 ## Release checks
 
+Release `0.1.2` uses the shared Langboard `card.presentation.v1` contract.
+App-owned element feedback cards identify themselves with
+`app.tweezer.element_feedback` and the purple `🟣` marker.
+
 ```sh
 python3 scripts/validate_package.py
 node --test extension/langboard.test.js

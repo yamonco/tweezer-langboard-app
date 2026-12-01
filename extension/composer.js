@@ -1,5 +1,5 @@
 import { capturePage } from "./capture.js";
-import { apiOrigin, connectSdk, isNativeUid } from "./langboard.js";
+import { apiOrigin, connectSdk, isNativeUid, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
@@ -246,6 +246,7 @@ feedback.addEventListener("submit", async (event) => {
       title: byId("title").value.trim(),
       description: JSON.stringify({ feedback: byId("details").value.trim(), element: selection }, null, 2),
       card_type: "element_feedback",
+      presentation: TWEEZER_CARD_PRESENTATION,
     },
     card: null,
   };

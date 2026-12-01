@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, findAttachment, LangboardError, LangboardSession } from "./langboard.js";
+import { apiOrigin, findAttachment, LangboardError, LangboardSession, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -37,11 +37,22 @@ test("app card retries retain the same external identity and API destination", a
     bodies.push(JSON.parse(options.body));
     return Response.json({ card_uid: "Card0000001", created: bodies.length === 1 });
   });
-  const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample", card_type: "element_feedback" };
+  const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample", card_type: "element_feedback", presentation: TWEEZER_CARD_PRESENTATION };
   const session = new LangboardSession("https://board.example", null, null);
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.deepEqual(bodies, [issue, issue]);
+});
+
+test("Tweezer cards use the shared Langboard presentation contract", () => {
+  assert.deepEqual(TWEEZER_CARD_PRESENTATION, {
+    version: 1,
+    key: "app.tweezer.element_feedback",
+    axis: "type",
+    name: "Tweezer feedback",
+    description: "Feedback captured from a selected page element by Tweezer.",
+    icon: "🟣",
+  });
 });
 
 test("attachment reconciliation follows the native continuation and checks identity", async () => {

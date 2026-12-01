@@ -3,8 +3,16 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
 const appName = "Tweezer";
-const appVersion = "0.1.1";
+const appVersion = "0.1.2";
 const oauthPath = "/mcp/oauth";
+export const TWEEZER_CARD_PRESENTATION = Object.freeze({
+  version: 1,
+  key: "app.tweezer.element_feedback",
+  axis: "type",
+  name: "Tweezer feedback",
+  description: "Feedback captured from a selected page element by Tweezer.",
+  icon: "🟣",
+});
 
 export function isNativeUid(value) {
   return uidPattern.test(value ?? "");
