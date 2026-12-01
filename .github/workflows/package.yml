@@ -16,5 +16,5 @@ jobs:
       - run: python3 scripts/build_package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: goldenbase-langboard-app
-          path: dist/goldenbase-0.1.0.zip
+          name: tweezer-langboard-app
+          path: dist/tweezer-*.zip
