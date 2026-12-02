@@ -26,6 +26,18 @@ let images = [];
 let draft;
 let submitting = false;
 const uncertainUploads = new Set();
+const apiOriginStorageKey = "tweezer.apiOrigin";
+
+async function restoreApiOrigin() {
+  const initialValue = server.value;
+  const stored = await chrome.storage.local.get(apiOriginStorageKey);
+  const remembered = stored[apiOriginStorageKey];
+  if (server.value === initialValue && typeof remembered === "string" && remembered) {
+    server.value = normalizeApiAddress(remembered);
+  }
+}
+
+void restoreApiOrigin();
 
 server.addEventListener("input", () => {
   const normalized = normalizeApiAddress(server.value);
@@ -140,6 +152,7 @@ connection.addEventListener("submit", async (event) => {
       session = nextSession;
       if (origin !== target) credential.value = "";
       origin = target;
+      await chrome.storage.local.set({ [apiOriginStorageKey]: target });
       const remembered = await refreshSiteMapping();
       renderBoards(projects, favoritesResult, draft?.board ?? remembered);
       rememberSite.checked = Boolean(remembered && remembered === board.value);
