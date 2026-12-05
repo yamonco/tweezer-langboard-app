@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
-  <title id="title">Tweezer precision picker</title>
-  <desc id="desc">Simple violet tweezer with gold precision tips</desc>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="#24133f"/>
-  <path d="M38 24 63 104M90 24 65 104" fill="none" stroke="#f3eaff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38 24 63 104M90 24 65 104" fill="none" stroke="#8245df" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M58 101 63 116 68 101" fill="#ffd65a" stroke="#7f4a13" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M38 24Q64 8 90 24" fill="none" stroke="#b980ff" stroke-width="7" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="tweezer-title tweezer-description">
+  <title id="tweezer-title">Tweezer</title>
+  <desc id="tweezer-description">두 개의 가늘고 비대칭인 집게 팔이 노란색 웹페이지 요소의 양쪽을 집는 보라색 앱 아이콘.</desc>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#5926B8"/>
+  <path fill="#FFFFFF" d="M91 18C98 13 107 24 100 31L40 73L27 96Q26 98 24 97L18 94Q16 93 18 90L29 68Q30 66 33 64Z"/>
+  <path fill="#FFFFFF" d="M93 20Q97 17 101 22Q105 26 103 31L88 71Q86 76 83 79L56 104Q54 106 52 104L48 100Q46 98 48 95L74 70Q76 68 77 65L90 24Z"/>
+  <rect x="25" y="87" width="23" height="23" rx="4" fill="#FFD54A"/>
 </svg>
