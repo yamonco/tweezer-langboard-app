@@ -15,13 +15,13 @@ The Langboard server catalog must pin the exact Tweezer tag, release asset name,
 
 ## Release checks
 
-Release `0.1.2` uses the shared Langboard `card.presentation.v1` contract.
+Release `0.1.3` uses the shared Langboard `card.presentation.v1` contract.
 App-owned element feedback cards identify themselves with
 `app.tweezer.element_feedback` and the purple `🟣` marker.
 
 ## Administrator installation
 
-The deployed official catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.1.2`, asset `tweezer-0.1.2.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package. Changes after the `v0.1.2` tag require a new tagged package and a new Langboard catalog review.
+The official catalog release for this UI revision points to `yamonco/tweezer-langboard-app`, release `v0.1.3`, asset `tweezer-0.1.3.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
 
 1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read` and `resources.read` capabilities.
 2. Grant Tweezer to the target board and select one approved `site` resource.
