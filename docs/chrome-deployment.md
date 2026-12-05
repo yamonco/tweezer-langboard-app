@@ -32,8 +32,7 @@ Web Store update. Catalog and extension versions can change independently.
 1. Open `chrome://extensions` in a designated QA Chrome profile. Enable Developer
    mode and load `dist/extension/` using **Load unpacked**. If using a ZIP, verify
    its SHA-256, then extract it first.
-2. Read the installed ID on that page. The current source manifest pins the
-   unpacked QA ID `acnaiajbmlbcgdfpecnbcmaaoncnaopi` with a public key.
+2. Read the installed ID on that page and record the actual value. Unpacked IDs depend on the extension key and Chrome profile. Do not copy a stale QA ID into the OAuth configuration.
 3. Configure the Langboard QA host for the installed ID using the settings below.
    Install the Tweezer catalog package on that host. Grant the app on a QA board,
    map Backlog, select an approved site resource and obtain an authorized Tweezer
@@ -100,6 +99,17 @@ of the repository and release assets.
 If a request is interrupted, keep the panel open while reconciling the card and
 attachment records. Check for the existing card before recreating a submission
 from a closed panel. Sign in again if the user OAuth session expires.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Login opens but no boards appear | Confirm API origin, native OAuth readiness, account membership and board visibility. |
+| Board appears but site list is empty | Confirm board grant, approved `site` resource and connection credential. |
+| Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
+| One preview is missing | Re-select the element. A partial or failed capture is never complete. |
+| Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
+| Session expired | Sign in again to the same API origin. The draft request identity remains the reconciliation key. |
 
 ## Release the Langboard catalog package
 

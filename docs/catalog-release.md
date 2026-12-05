@@ -19,6 +19,16 @@ Release `0.1.2` uses the shared Langboard `card.presentation.v1` contract.
 App-owned element feedback cards identify themselves with
 `app.tweezer.element_feedback` and the purple `🟣` marker.
 
+## Administrator installation
+
+The official catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.1.2`, asset `tweezer-0.1.2.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
+
+1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read` and `resources.read` capabilities.
+2. Grant Tweezer to the target board and select one approved `site` resource.
+3. Issue a board-scoped connection credential. Enter it into the open extension panel only.
+
+Customer acceptance requires native OAuth, board and site selection, one selected page element, both reviewed captures, one created `app.tweezer.element_feedback` card and two readable attachment records.
+
 ```sh
 python3 scripts/validate_package.py
 node --test extension/langboard.test.js

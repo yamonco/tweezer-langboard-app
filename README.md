@@ -19,6 +19,8 @@ Build with Node.js 22 or later.
 
 ```sh
 npm ci
+python3 scripts/validate_package.py
+python3 scripts/build_package.py
 npm run build:extension
 node --test extension/langboard.test.js
 ```
@@ -40,3 +42,15 @@ After native OAuth, Tweezer loads both the user's starred boards and all boards 
 `manifest.json` is a portable Langboard app package. `panel/assets/tweezer-picker.svg` is the violet tweezer picker icon. The package contains no credentials, tenant identifiers, private URLs, or customer data.
 
 Install through the Langboard administrator package catalog or manual package upload. Approve the declaration first, then grant the Tweezer app on the target board, select the approved `site` resource, and issue a connection credential. These are separate host-controlled actions.
+
+The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. The currently deployed catalog entry points to `v0.1.2` and `tweezer-0.1.2.zip`.
+
+### First setup
+
+1. In **Langboard → App catalog**, install the official **Tweezer** package.
+2. On the target board, approve the declared capabilities and grant Tweezer access.
+3. Select an approved `site` resource. Ask the board administrator for a Tweezer connection credential. Enter it only in the open extension panel.
+4. Install the matching Chrome extension. For local QA, use `chrome://extensions → Developer mode → Load unpacked` and choose `dist/extension`.
+5. Open the customer page, sign in through native Langboard OAuth, select the board and site, choose an element, review both captures, and create one card.
+
+If the board or site list is empty, stop at that step. Board grant, approved site resource and connection credential are host-controlled prerequisites.

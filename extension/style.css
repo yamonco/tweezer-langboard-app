@@ -1,3 +1,14 @@
 @import "tailwindcss" source(none);
 @source "./index.html";
 @plugin "daisyui";
+
+:root { color-scheme: light; }
+body { min-width: 320px; background: #f7f7f5; color: #222321; }
+main { min-height: 100vh; }
+h2 { font-size: .95rem; font-weight: 600; }
+.section-heading { display: flex; align-items: flex-start; gap: .75rem; padding-top: .25rem; }
+.section-heading p { margin-top: .2rem; color: color-mix(in srgb, currentColor 62%, transparent); font-size: .8rem; line-height: 1.35; }
+.step { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; flex: 0 0 1.5rem; border: 1px solid #b9b9b2; border-radius: 999px; color: #565751; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.hint { margin-top: -.25rem; color: #6c6d68; font-size: .75rem; line-height: 1.4; }
+button, input, select, textarea { border-radius: .625rem; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, #6957c7 38%, transparent); outline-offset: 2px; }

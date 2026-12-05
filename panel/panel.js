@@ -1,4 +1,4 @@
 const status = document.querySelector("#status");
 document.querySelector("#connect").addEventListener("click", () => {
-  status.textContent = "The host opens Langboard native OAuth. Tweezer never collects a Langboard password.";
+  status.textContent = "Langboard 인증 화면을 엽니다. Tweezer는 Langboard 비밀번호를 받지 않습니다.";
 });

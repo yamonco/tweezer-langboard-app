@@ -28,6 +28,11 @@ let submitting = false;
 const uncertainUploads = new Set();
 const apiOriginStorageKey = "tweezer.apiOrigin";
 
+for (const field of [board, resource, credential, byId("title")]) {
+  field.addEventListener("input", updateSubmit);
+  field.addEventListener("change", updateSubmit);
+}
+
 async function restoreApiOrigin() {
   const initialValue = server.value;
   const stored = await chrome.storage.local.get(apiOriginStorageKey);
@@ -38,6 +43,7 @@ async function restoreApiOrigin() {
 }
 
 void restoreApiOrigin();
+updateSubmit();
 
 server.addEventListener("input", () => {
   const normalized = normalizeApiAddress(server.value);
@@ -46,15 +52,18 @@ server.addEventListener("input", () => {
 
 function report(message) { status.textContent = message; }
 function errorMessage(error) {
-  return error instanceof Error ? error.message : "The operation failed.";
+  return error instanceof Error ? error.message : "작업을 완료하지 못했습니다.";
 }
 function reportError(error) {
   report(error?.code === "auth_expired"
-    ? "Langboard sign-in expired. Sign in again, then retry this draft."
+    ? "Langboard 로그인이 만료됐습니다. 다시 로그인한 뒤 이 초안을 재시도하세요."
     : errorMessage(error));
 }
 function updateSubmit() {
-  submit.disabled = submitting || !session || images.length !== 2 || images.some((item) => item.status !== "complete");
+  submit.disabled = submitting || !session || !isNativeUid(board.value) || !isNativeUid(resource.value)
+    || !credential.value.trim() || !byId("title").value.trim()
+    || images.length !== 2 || images.some((item) => item.status !== "complete");
+  pick.disabled = submitting || !session || !isNativeUid(board.value) || !isNativeUid(resource.value) || !credential.value.trim();
 }
 function resetCapture() {
   selection = null;
@@ -64,7 +73,7 @@ function resetCapture() {
   updateSubmit();
 }
 function renderCaptures() {
-  const titles = { viewport: "Current screen", full_page: "Full page" };
+  const titles = { viewport: "현재 화면", full_page: "페이지 전체" };
   previews.replaceChildren(...images.map((capture) => {
     const figure = document.createElement("figure");
     const caption = document.createElement("figcaption");
@@ -106,16 +115,16 @@ function renderBoards(projects, favorites, selectedUid) {
   const favoriteUids = new Set(favorites.map((item) => item.uid));
   const favoriteItems = favorites.filter((item) => byUid.has(item.uid));
   const otherItems = projects.filter((item) => !favoriteUids.has(item.uid));
-  const options = [new Option("Choose a board", "")];
+  const options = [new Option("보드 선택", "")];
   if (favoriteItems.length) {
     const group = document.createElement("optgroup");
-    group.label = "Favorites";
+    group.label = "즐겨찾기";
     favoriteItems.forEach((item) => group.append(new Option(item.title, item.uid)));
     options.push(group);
   }
   if (otherItems.length) {
     const group = document.createElement("optgroup");
-    group.label = "All accessible boards";
+    group.label = "접근 가능한 모든 보드";
     otherItems.forEach((item) => group.append(new Option(item.title, item.uid)));
     options.push(group);
   }
@@ -126,7 +135,7 @@ function renderBoards(projects, favorites, selectedUid) {
 async function refreshSiteMapping() {
   siteHost = await readSiteHost();
   const remembered = await readSiteBoard(siteHost);
-  siteMap.textContent = siteHost ? `Current site: ${siteHost}` : "Current site: open an HTTP(S) page";
+  siteMap.textContent = siteHost ? `현재 사이트: ${siteHost}` : "현재 사이트: HTTP(S) 페이지를 여세요";
   rememberSite.checked = Boolean(remembered && remembered === board.value);
   return remembered;
 }
@@ -138,16 +147,16 @@ connection.addEventListener("submit", async (event) => {
   submit.disabled = true;
   try {
     const target = apiOrigin(server.value);
-    if (draft && target !== origin) throw new Error("Sign in to the same Langboard API to finish this card.");
-    if (!(await chrome.permissions.request({ origins: [target + "/*"] }))) throw new Error("Langboard host permission was declined.");
-    report("Signing in to Langboard…");
+    if (draft && target !== origin) throw new Error("이 카드를 끝내려면 같은 Langboard API로 로그인하세요.");
+    if (!(await chrome.permissions.request({ origins: [target + "/*"] }))) throw new Error("Langboard 호스트 권한이 거부됐습니다.");
+    report("Langboard에 로그인하는 중");
     const nextSession = await connectSdk(target);
     try {
       const [projects, favoritesResult] = await Promise.all([
         nextSession.listBoards(),
         nextSession.listFavoriteBoards().catch(() => []),
       ]);
-      if (draft && !projects.some((item) => item.uid === draft.board)) throw new Error("This account cannot access the draft’s board.");
+      if (draft && !projects.some((item) => item.uid === draft.board)) throw new Error("현재 계정은 이 초안의 보드에 접근할 수 없습니다.");
       await session?.close().catch(() => {});
       session = nextSession;
       if (origin !== target) credential.value = "";
@@ -156,10 +165,11 @@ connection.addEventListener("submit", async (event) => {
       const remembered = await refreshSiteMapping();
       renderBoards(projects, favoritesResult, draft?.board ?? remembered);
       rememberSite.checked = Boolean(remembered && remembered === board.value);
-      resource.replaceChildren(new Option("Load resources after selecting a board", ""));
+      resource.replaceChildren(new Option("보드를 선택한 뒤 사이트를 불러오세요", ""));
       resource.disabled = true;
       feedback.hidden = false;
-      report(projects.length ? `Signed in. ${favoritesResult.length} favorites and ${projects.length} accessible boards loaded.` : "This account has no available boards.");
+      if (!projects.length) report("접근 가능한 보드가 없습니다. 보드 관리자에게 Tweezer 승인을 요청하세요.");
+      else report(`로그인 완료. 즐겨찾기 ${favoritesResult.length}개, 접근 가능한 보드 ${projects.length}개를 불러왔습니다.`);
     } catch (error) {
       await nextSession.close().catch(() => {});
       throw error;
@@ -173,19 +183,21 @@ connection.addEventListener("submit", async (event) => {
 });
 
 loadResources.addEventListener("click", async () => {
-  if (!session || !isNativeUid(board.value) || !credential.value.trim()) return;
+  if (!session) return report("먼저 Langboard에 로그인하세요.");
+  if (!isNativeUid(board.value)) return report("카드를 만들 Langboard 보드를 선택하세요.");
+  if (!credential.value.trim()) return report("보드 관리자가 발급한 Tweezer 연결 자격 증명을 입력하세요.");
   loadResources.disabled = true;
   resource.disabled = true;
   try {
-    report("Loading approved site resources…");
+    report("승인된 사이트를 불러오는 중");
     const page = await session.listResources(credential.value.trim(), board.value);
     const sites = page.items.filter((item) => item.resource_type === "site" && isNativeUid(item.resource_uid));
-    resource.replaceChildren(new Option("Choose an approved site", ""), ...sites.map((item) => {
+    resource.replaceChildren(new Option("승인된 사이트 선택", ""), ...sites.map((item) => {
       const label = item.external_resource_id || item.resource_uid;
       return new Option(label, item.resource_uid);
     }));
     resource.disabled = sites.length === 0;
-    report(sites.length ? "Choose the approved site resource." : "No approved site resources are available for this connection.");
+    report(sites.length ? "승인된 사이트 리소스를 선택하세요." : "이 연결에서 사용할 수 있는 승인된 사이트가 없습니다.");
   } catch (error) {
     reportError(error);
   } finally {
@@ -195,15 +207,25 @@ loadResources.addEventListener("click", async () => {
 });
 
 board.addEventListener("change", () => {
-  resource.replaceChildren(new Option("Load resources after selecting a board", ""));
+  resource.replaceChildren(new Option("보드를 선택한 뒤 사이트를 불러오세요", ""));
   resource.disabled = true;
   rememberSite.checked = false;
+  resetCapture();
+  updateSubmit();
 });
 
 rememberSite.addEventListener("change", async () => {
-  if (!rememberSite.checked) return;
-  await rememberSiteBoard(siteHost, board.value);
-  report(siteHost ? `Remembered ${siteHost} → selected board.` : "Open an HTTP(S) page before remembering a site.");
+  if (!siteHost) return report("사이트를 기억하려면 HTTP(S) 페이지를 여세요.");
+  const stored = await chrome.storage.local.get("tweezer.siteBoards");
+  const mappings = { ...(stored["tweezer.siteBoards"] ?? {}) };
+  if (rememberSite.checked && isNativeUid(board.value)) {
+    mappings[siteHost] = board.value;
+    await chrome.storage.local.set({ "tweezer.siteBoards": mappings });
+    return report(`${siteHost}에 선택한 보드를 기억했습니다.`);
+  }
+  delete mappings[siteHost];
+  await chrome.storage.local.set({ "tweezer.siteBoards": mappings });
+  report(`${siteHost}의 보드 기억을 지웠습니다.`);
 });
 
 pick.addEventListener("click", async () => {
@@ -211,11 +233,11 @@ pick.addEventListener("click", async () => {
   resetCapture();
   try {
     const tab = await activeTab();
-    if (!tab?.id || !/^https?:/.test(tab.url ?? "")) throw new Error("Open a web page to select an element.");
+    if (!tab?.id || !/^https?:/.test(tab.url ?? "")) throw new Error("요소를 선택하려면 웹 페이지를 여세요.");
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
     pendingTab = tab;
     await chrome.tabs.sendMessage(tab.id, { type: "picker:select" });
-    report("Click the element on the page. Press Escape to cancel.");
+    report("페이지에서 요소를 클릭하세요. Esc로 취소할 수 있습니다.");
   } catch (error) {
     pendingTab = null;
     pick.disabled = false;
@@ -228,22 +250,22 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message.type === "picker:cancelled" || message.type === "page:clear") {
     pendingTab = null;
     pick.disabled = false;
-    report("Selection ended.");
+    report("요소 선택을 취소했습니다.");
     return;
   }
   if (message.type !== "selection") return;
   const tab = pendingTab;
   pendingTab = null;
   selection = message.selection;
-  byId("selection").textContent = "Selected element: " + selection.tag;
-  report("Capturing the current screen and full page…");
+  byId("selection").textContent = "선택한 요소: " + selection.tag;
+  report("현재 화면과 페이지 전체를 촬영하는 중");
   void capturePage(tab, selection, async () => (await chrome.tabs.get(tab.id)).url === tab.url)
     .then((captures) => {
       images = captures;
       renderCaptures();
       report(images.every((item) => item.status === "complete")
-        ? "Review both screenshots before sending."
-        : "Both captures are required. Select the element again to retry.");
+        ? "두 캡처를 확인한 뒤 등록하세요."
+        : "두 캡처가 필요합니다. 요소를 다시 선택해 재시도하세요.");
     })
     .catch((error) => report(errorMessage(error)))
     .finally(() => { pick.disabled = false; updateSubmit(); });
@@ -251,7 +273,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 feedback.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (submitting || submit.disabled || !isNativeUid(board.value) || !byId("title").value.trim()) return;
+  if (submitting || submit.disabled || !isNativeUid(board.value) || !isNativeUid(resource.value) || !credential.value.trim() || !byId("title").value.trim()) return;
   submitting = true;
   submit.disabled = true;
   signIn.disabled = true;
@@ -271,7 +293,7 @@ feedback.addEventListener("submit", async (event) => {
   };
   try {
     if (!draft.card) {
-      report("Creating the app card…");
+      report("Langboard 카드를 만드는 중");
       const receipt = await session.createAppCard(credential.value.trim(), draft.board, draft.issue);
       draft.card = receipt.card_uid;
     }
@@ -279,15 +301,15 @@ feedback.addEventListener("submit", async (event) => {
       const filename = `tweezer-${draft.issue.external_id}-${image.kind}.jpg`;
       const exists = async () => (await session.listAttachments(draft.board, draft.card)).find((item) => item.name === filename || item.filename === filename);
       if (await exists()) continue;
-      if (uncertainUploads.has(filename)) throw new Error(`Upload still unconfirmed for ${image.kind}. Check the card attachments.`);
-      report(`Uploading ${image.kind === "viewport" ? "the current screen" : "the full page"}…`);
+      if (uncertainUploads.has(filename)) throw new Error(`${image.kind === "viewport" ? "현재 화면" : "페이지 전체"} 첨부가 아직 확인되지 않았습니다. 카드 첨부를 확인하세요.`);
+      report(`${image.kind === "viewport" ? "현재 화면" : "페이지 전체"}를 첨부하는 중`);
       uncertainUploads.add(filename);
       try {
         await session.uploadAttachment(draft.board, draft.card, filename, image.data_url.split(",", 2)[1]);
       } catch (error) {
         if (!(await exists())) throw error;
       }
-      if (!(await exists())) throw new Error("Attachment upload was not visible in the card.");
+    if (!(await exists())) throw new Error("카드에서 첨부를 확인하지 못했습니다.");
     }
     const created = draft.card;
     draft = null;
@@ -297,9 +319,9 @@ feedback.addEventListener("submit", async (event) => {
     resetCapture();
     byId("title").value = "";
     byId("details").value = "";
-    report(`App card ${created} created. Both attachments are on the card.`);
+    report(`Langboard 카드 ${created}번을 만들었습니다. 두 캡처가 카드에 첨부됐습니다.`);
   } catch (error) {
-    report(draft.card ? `App card ${draft.card}. ${error?.code === "auth_expired" ? "Sign in again to continue this draft." : errorMessage(error)}` : errorMessage(error));
+    report(draft.card ? `Langboard 카드 ${draft.card}번. ${error?.code === "auth_expired" ? "다시 로그인해 이 초안을 이어가세요." : errorMessage(error)}` : errorMessage(error));
   } finally {
     submitting = false;
     signIn.disabled = false;

@@ -1,45 +1,54 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Tweezer</title>
+  <title>Tweezer · Langboard element feedback</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="composer.js"></script>
 </head>
 <body>
-<main class="mx-auto max-w-lg space-y-4 p-4">
-  <h1 class="text-xl font-semibold">Tweezer</h1>
+<main class="mx-auto max-w-lg space-y-5 p-4">
+  <header class="space-y-1 border-b border-base-300 pb-4">
+    <p class="text-xs font-medium uppercase tracking-[0.12em] text-base-content/60">Langboard app</p>
+    <h1 class="text-2xl font-semibold tracking-tight">Tweezer</h1>
+    <p class="text-sm leading-5 text-base-content/70">요소를 고르고 의견을 남겨 Langboard 카드로 보냅니다.</p>
+  </header>
   <form id="connection" class="space-y-2">
-    <label for="server" class="label">Langboard API address</label>
+    <div class="section-heading"><span class="step">1</span><div><h2>Langboard 연결</h2><p>보드 목록과 인증은 Langboard가 관리합니다.</p></div></div>
+    <label for="server" class="label">Langboard API 주소</label>
     <input id="server" class="input w-full" type="text" inputmode="url" autocomplete="url" value="https://api-langboard.yamon.io" placeholder="https://api-langboard.yamon.io">
-    <button class="btn w-full">Sign in to Langboard</button>
+    <p class="hint">예: https://api-langboard.yamon.io</p>
+    <button class="btn btn-primary w-full">Langboard로 로그인</button>
   </form>
   <form id="feedback" class="space-y-3" hidden>
-    <label for="board" class="label">Board</label>
+    <div class="section-heading"><span class="step">2</span><div><h2>카드 위치</h2><p>카드를 만들 보드와 승인된 사이트를 선택합니다.</p></div></div>
+    <label for="board" class="label">Langboard 보드</label>
     <select id="board" class="select w-full" required></select>
     <div class="rounded-box border border-base-300 bg-base-200/40 p-3 text-sm">
-      <p id="site-map" class="mb-2">Current site: checking…</p>
+      <p id="site-map" class="mb-2 text-base-content/70">현재 사이트를 확인하는 중</p>
       <label class="label cursor-pointer justify-start gap-2 p-0">
         <input id="remember-site" class="checkbox checkbox-sm" type="checkbox">
-        <span>Remember this site → selected board</span>
+        <span>이 사이트에 선택한 보드 기억</span>
       </label>
     </div>
-    <label for="credential" class="label">Tweezer app connection credential</label>
+    <label for="credential" class="label">Tweezer 연결 자격 증명</label>
     <input id="credential" class="input w-full" type="password" autocomplete="off" maxlength="248" required>
-    <button id="load-resources" class="btn btn-outline w-full" type="button">Load approved site resources</button>
-    <label for="resource" class="label">Approved site resource</label>
+    <p class="hint">보드 관리자가 앱 승인과 사이트 리소스 권한을 먼저 부여해야 합니다.</p>
+    <button id="load-resources" class="btn btn-outline w-full" type="button">승인된 사이트 불러오기</button>
+    <label for="resource" class="label">승인된 사이트 리소스</label>
     <select id="resource" class="select w-full" required disabled>
-      <option value="">Load resources after selecting a board</option>
+      <option value="">보드를 선택한 뒤 사이트를 불러오세요</option>
     </select>
-    <button id="pick" class="btn w-full" type="button">Select page element</button>
+    <div class="section-heading"><span class="step">3</span><div><h2>의견 작성</h2><p>페이지에서 대상을 고르고 캡처를 확인합니다.</p></div></div>
+    <button id="pick" class="btn btn-primary w-full" type="button">페이지에서 요소 선택</button>
     <output id="selection" class="block text-sm"></output>
-    <label for="title" class="label">Issue title</label>
+    <label for="title" class="label">카드 제목</label>
     <input id="title" class="input w-full" maxlength="200" required>
-    <label for="details" class="label">Details</label>
-    <textarea id="details" class="textarea w-full" maxlength="8000"></textarea>
+    <label for="details" class="label">요청사항</label>
+    <textarea id="details" class="textarea min-h-32 w-full" maxlength="8000" placeholder="무엇을 바꾸면 좋을지 적어 주세요."></textarea>
     <div id="previews" class="space-y-2"></div>
-    <button id="submit" class="btn btn-primary w-full" disabled>Create app card</button>
+    <button id="submit" class="btn btn-primary w-full" disabled>Langboard 카드 만들기</button>
   </form>
   <p id="status" class="text-sm" role="status" aria-live="polite"></p>
 </main>
