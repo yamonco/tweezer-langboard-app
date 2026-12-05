@@ -43,7 +43,7 @@ After native OAuth, Tweezer loads both the user's starred boards and all boards 
 
 Install through the Langboard administrator package catalog or manual package upload. Approve the declaration first, then grant the Tweezer app on the target board, select the approved `site` resource, and issue a connection credential. These are separate host-controlled actions.
 
-The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. The currently deployed catalog entry points to `v0.1.2` and `tweezer-0.1.2.zip`.
+The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. The deployed catalog entry remains `v0.1.2` and `tweezer-0.1.2.zip`; the UX changes on `main` need a new release before catalog promotion.
 
 ### First setup
 

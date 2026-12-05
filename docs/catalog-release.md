@@ -21,7 +21,7 @@ App-owned element feedback cards identify themselves with
 
 ## Administrator installation
 
-The official catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.1.2`, asset `tweezer-0.1.2.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
+The deployed official catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.1.2`, asset `tweezer-0.1.2.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package. Changes after the `v0.1.2` tag require a new tagged package and a new Langboard catalog review.
 
 1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read` and `resources.read` capabilities.
 2. Grant Tweezer to the target board and select one approved `site` resource.
