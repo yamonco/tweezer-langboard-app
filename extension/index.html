@@ -43,12 +43,18 @@
     <div class="section-heading"><span class="step">3</span><div><h2>의견 작성</h2><p>페이지에서 대상을 고르고 캡처를 확인합니다.</p></div></div>
     <button id="pick" class="btn btn-primary w-full" type="button">페이지에서 요소 선택</button>
     <output id="selection" class="block text-sm"></output>
+    <div class="rounded-box border border-base-300 bg-base-200/40 p-3 space-y-2">
+      <div class="flex items-center justify-between gap-3"><span class="text-sm font-medium">사용자 흐름 녹화</span><button id="record" class="btn btn-outline btn-sm" type="button">녹화 시작</button></div>
+      <p class="hint">브라우저가 선택한 화면을 녹화합니다. 비밀번호와 연결 자격 증명은 기록하지 않습니다.</p>
+      <video id="recording-preview" class="w-full rounded-lg" controls playsinline hidden></video>
+    </div>
     <label for="title" class="label">카드 제목</label>
     <input id="title" class="input w-full" maxlength="200" required>
     <label for="details" class="label">요청사항</label>
     <textarea id="details" class="textarea min-h-32 w-full" maxlength="8000" placeholder="무엇을 바꾸면 좋을지 적어 주세요."></textarea>
     <div id="previews" class="space-y-2"></div>
     <button id="submit" class="btn btn-primary w-full" disabled>Langboard 카드 만들기</button>
+    <div id="card-state" class="text-sm text-base-content/70" role="status" aria-live="polite"></div>
   </form>
   <p id="status" class="text-sm" role="status" aria-live="polite"></p>
 </main>

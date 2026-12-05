@@ -3,6 +3,7 @@ if (!scope.tweezerController) {
   scope.tweezerController = true;
   let picker;
   let restoring;
+  let recording = false;
   const cancel = (event) => {
     if (event.key !== "Escape" || !picker) return;
     event.preventDefault();
@@ -49,6 +50,8 @@ if (!scope.tweezerController) {
   };
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message.type === "recording:on") { recording = true; reply({ ok: true }); return; }
+    if (message.type === "recording:off") { recording = false; reply({ ok: true }); return; }
     if (message.type === "picker:select") {
       cleanup();
       const marker = document.createElement("div");
@@ -83,6 +86,7 @@ if (!scope.tweezerController) {
           rect: { x: x + scrollX, y: y + scrollY, height, width },
           page: location.origin + location.pathname
         };
+        if (recording) void chrome.runtime.sendMessage({ type: "recording:action", action: { type: "click", tag: event.target.localName, page: location.origin + location.pathname } }).catch(() => {});
         cleanup();
         void chrome.runtime.sendMessage({ type: "selection", selection }).catch(() => {
         });
@@ -131,6 +135,16 @@ if (!scope.tweezerController) {
       reply({ ok: true });
     }
   });
+  addEventListener("input", (event) => {
+    if (!recording || !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) return;
+    const field = event.target;
+    const name = field.name || field.id || "";
+    const sensitive = field instanceof HTMLInputElement && (field.type === "password" || /token|secret|credential|password/i.test(name));
+    void chrome.runtime.sendMessage({ type: "recording:action", action: {
+      type: "input", tag: field.localName, name, length: field.value.length,
+      payload: sensitive ? "[redacted]" : field.value,
+    } }).catch(() => {});
+  }, true);
   addEventListener("pagehide", () => {
     cleanup();
     void chrome.runtime.sendMessage({ type: "page:clear" }).catch(() => {

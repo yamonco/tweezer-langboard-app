@@ -43,7 +43,7 @@ After native OAuth, Tweezer loads both the user's starred boards and all boards 
 
 Install through the Langboard administrator package catalog or manual package upload. Approve the declaration first, then grant the Tweezer app on the target board, select the approved `site` resource, and issue a connection credential. These are separate host-controlled actions.
 
-The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. This UI revision releases as `v0.1.4`.
+The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. This interaction capture and status polling revision releases as `v0.1.5`.
 
 ### First setup
 
@@ -54,3 +54,9 @@ The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a sep
 5. Open the customer page, sign in through native Langboard OAuth, select the board and site, choose an element, review both captures, and create one card.
 
 If the board or site list is empty, stop at that step. Board grant, approved site resource and connection credential are host-controlled prerequisites.
+
+### Interaction capture and card status
+
+Use **녹화 시작** before reproducing a problem. Chrome opens its standard screen-share picker. The recording is WebM and is attached to the card after the current-screen and full-page captures. The card description also includes an ISO-timestamped interaction log with click targets, field names and non-sensitive field values. Passwords, tokens and connection credentials are recorded as `[redacted]`.
+
+After card creation, Tweezer polls the selected board every 30 seconds using the signed-in native card list. It shows the card's current column in the panel. Archived cards, explicit closed states and columns named `Closed`, `닫힘` or `완료` are grouped as **닫힌 목록**. Polling uses bounded pages and does not create or move cards.

@@ -15,6 +15,9 @@ const submit = byId("submit");
 const status = byId("status");
 const pick = byId("pick");
 const previews = byId("previews");
+const recordButton = byId("record");
+const recordingPreview = byId("recording-preview");
+const cardState = byId("card-state");
 const server = byId("server");
 const fields = ["board", "resource", "title", "details"].map(byId);
 let session;
@@ -25,6 +28,11 @@ let selection;
 let images = [];
 let draft;
 let submitting = false;
+let mediaRecorder;
+let recordingChunks = [];
+let recording;
+let actions = [];
+let cardPollTimer;
 const uncertainUploads = new Set();
 const apiOriginStorageKey = "tweezer.apiOrigin";
 
@@ -71,6 +79,54 @@ function resetCapture() {
   byId("selection").textContent = "";
   previews.replaceChildren();
   updateSubmit();
+}
+function recordAction(action) { actions.push({ ...action, at: new Date().toISOString() }); }
+function setRecordingButton(active) { recordButton.textContent = active ? "녹화 중지" : "녹화 시작"; recordButton.classList.toggle("btn-error", active); recordButton.classList.toggle("btn-outline", !active); }
+async function startRecording() {
+  if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("이 Chrome 버전은 화면 녹화를 지원하지 않습니다.");
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  recordingChunks = [];
+  actions = [];
+  mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+  mediaRecorder.ondataavailable = (event) => { if (event.data.size) recordingChunks.push(event.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(recordingChunks, { type: "video/webm" });
+    recording = { blob, bytes: blob.size, duration_ms: Date.now() - recording.started_at_ms };
+    recordingPreview.src = URL.createObjectURL(blob);
+    recordingPreview.hidden = false;
+    recordAction({ type: "recording_stopped", bytes: blob.size });
+    stream.getTracks().forEach((track) => track.stop());
+    setRecordingButton(false);
+  };
+  recording = { started_at_ms: Date.now() };
+  mediaRecorder.start(250);
+  recordAction({ type: "recording_started" });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: "recording:on" }).catch(() => {});
+  setRecordingButton(true);
+}
+function stopRecording() { if (mediaRecorder?.state === "recording") { recordAction({ type: "recording_stop_requested" }); mediaRecorder.stop(); } }
+recordButton.addEventListener("click", async () => {
+  try { if (mediaRecorder?.state === "recording") stopRecording(); else await startRecording(); }
+  catch (error) { report(errorMessage(error)); setRecordingButton(false); }
+});
+async function pollCardState() {
+  if (!session || !draft?.card || !isNativeUid(draft.board)) return;
+  try {
+    const page = await session.listProjectCards(draft.board, { limit: 50, includeClosed: true });
+    const items = Array.isArray(page?.items) ? page.items : Array.isArray(page?.cards) ? page.cards : [];
+    const card = items.find((item) => item.card_uid === draft.card || item.uid === draft.card);
+    if (!card) return;
+    const columnName = String(card.project_column_name || card.column_name || "");
+    const closed = Boolean(card.archived_at || card.closed_at || card.workflow_stage === "closed" || /closed|닫힘|완료/i.test(columnName));
+    const column = card.project_column_name || card.column_name || (closed ? "닫힌 목록" : "현재 보드");
+    cardState.textContent = closed ? `접수 카드 상태: 닫힌 목록 · ${column}` : `접수 카드 위치: ${column}`;
+  } catch { cardState.textContent = "접수 카드 상태를 확인할 수 없습니다."; }
+}
+function startCardPolling() {
+  clearInterval(cardPollTimer);
+  void pollCardState();
+  cardPollTimer = setInterval(() => { void pollCardState(); }, 30000);
 }
 function renderCaptures() {
   const titles = { viewport: "현재 화면", full_page: "페이지 전체" };
@@ -246,7 +302,9 @@ pick.addEventListener("click", async () => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender) => {
-  if (sender.frameId !== 0 || sender.tab?.id !== pendingTab?.id || !pendingTab) return;
+  if (sender.frameId !== 0) return;
+  if (message.type === "recording:action") { recordAction(message.action); return; }
+  if (sender.tab?.id !== pendingTab?.id || !pendingTab) return;
   if (message.type === "picker:cancelled" || message.type === "page:clear") {
     pendingTab = null;
     pick.disabled = false;
@@ -257,6 +315,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   const tab = pendingTab;
   pendingTab = null;
   selection = message.selection;
+  recordAction({ type: "element_selected", tag: selection.tag, page: selection.page });
   byId("selection").textContent = "선택한 요소: " + selection.tag;
   report("현재 화면과 페이지 전체를 촬영하는 중");
   void capturePage(tab, selection, async () => (await chrome.tabs.get(tab.id)).url === tab.url)
@@ -285,7 +344,12 @@ feedback.addEventListener("submit", async (event) => {
       resource_uid: byId("resource").value,
       external_id: crypto.randomUUID(),
       title: byId("title").value.trim(),
-      description: JSON.stringify({ feedback: byId("details").value.trim(), element: selection }, null, 2),
+      description: JSON.stringify({
+        feedback: byId("details").value.trim(),
+        element: selection,
+        interaction_log: actions,
+        recording: recording ? { format: "video/webm", bytes: recording.bytes, duration_ms: recording.duration_ms } : null,
+      }, null, 2),
       card_type: "element_feedback",
       presentation: TWEEZER_CARD_PRESENTATION,
     },
@@ -296,6 +360,7 @@ feedback.addEventListener("submit", async (event) => {
       report("Langboard 카드를 만드는 중");
       const receipt = await session.createAppCard(credential.value.trim(), draft.board, draft.issue);
       draft.card = receipt.card_uid;
+      startCardPolling();
     }
     for (const image of images) {
       const filename = `tweezer-${draft.issue.external_id}-${image.kind}.jpg`;
@@ -310,6 +375,13 @@ feedback.addEventListener("submit", async (event) => {
         if (!(await exists())) throw error;
       }
     if (!(await exists())) throw new Error("카드에서 첨부를 확인하지 못했습니다.");
+    }
+    if (recording?.blob) {
+      report("사용자 흐름 녹화를 첨부하는 중");
+      const bytes = new Uint8Array(await recording.blob.arrayBuffer());
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      await session.uploadAttachment(draft.board, draft.card, `tweezer-${draft.issue.external_id}-interaction.webm`, btoa(binary));
     }
     const created = draft.card;
     draft = null;
@@ -330,6 +402,8 @@ feedback.addEventListener("submit", async (event) => {
 });
 
 window.addEventListener("pagehide", () => {
+  clearInterval(cardPollTimer);
+  if (mediaRecorder?.state === "recording") mediaRecorder.stop();
   if (pendingTab) void chrome.tabs.sendMessage(pendingTab.id, { type: "picker:off" }).catch(() => {});
   void session?.close().catch(() => {});
 }, { once: true });

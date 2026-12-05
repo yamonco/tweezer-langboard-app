@@ -2,7 +2,7 @@
 @source "./index.html";
 @plugin "daisyui";
 
-:root { color-scheme: light; }
+:root { color-scheme: light dark; }
 body { min-width: 320px; background: #f7f7f5; color: #222321; }
 main { min-height: 100vh; }
 h2 { font-size: .95rem; font-weight: 600; }
@@ -12,3 +12,8 @@ h2 { font-size: .95rem; font-weight: 600; }
 .hint { margin-top: -.25rem; color: #6c6d68; font-size: .75rem; line-height: 1.4; }
 button, input, select, textarea { border-radius: .625rem; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, #6957c7 38%, transparent); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  body { background: #19191b; color: #f0f0ec; }
+  .hint, .section-heading p { color: #a8a8a1; }
+  .step { border-color: #66665f; color: #c9c9c1; }
+}

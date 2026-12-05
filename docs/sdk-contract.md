@@ -35,4 +35,8 @@ Authorization and ownership remain server-side app records.
 
 The selected page element and two capture records stay in the panel until the operation completes. The current screen and full-page image use the human native attachment action because attachment writes remain user-authorized in Langboard. Each upload is followed by `get_card_bundle` readback using the same filename. A partial or missing readback keeps the draft recoverable and prevents a success message.
 
+Interaction recording uses Chrome `getDisplayMedia` and `MediaRecorder`. The resulting WebM is uploaded through the same native attachment action. The interaction log records timestamps, action types, target tags, field names and non-sensitive values. Password, token, secret and connection-credential values are redacted before card creation.
+
+After creation, the panel polls native `list_project_cards` every 30 seconds with a bounded page and `include_closed=true`. It reads `project_column_name`, `project_column_uid`, archive and workflow fields for display only. Polling never moves a card. A closed or archived card is shown under `닫힌 목록`.
+
 Devtron, FractalOps and a Tweezer-specific server are outside this contract. They are not required to build the extension or run the SDK unit tests.

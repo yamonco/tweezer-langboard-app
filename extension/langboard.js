@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
 const appName = "Tweezer";
-const appVersion = "0.1.2";
+const appVersion = "0.1.4";
 const oauthPath = "/mcp/oauth";
 export const TWEEZER_CARD_PRESENTATION = Object.freeze({
   version: 1,
@@ -171,6 +171,12 @@ export class LangboardSession {
 
   async listFavoriteBoards() {
     return validateBoards(await call(this.client, "get_starred_projects", {}));
+  }
+
+  async listProjectCards(board, { limit = 25, includeClosed = true } = {}) {
+    requireUid(board, "Board");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new LangboardError("Card page limit must be between 1 and 50.", { code: "invalid_page" });
+    return call(this.client, "list_project_cards", { project_uid: board, limit, include_closed: includeClosed, format: "normal" });
   }
 
   async listResources(connectionCredential, board, { limit = 25, after } = {}) {
