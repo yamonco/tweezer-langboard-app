@@ -3,7 +3,7 @@
   "declaration": {
     "schema_version": 2,
     "key": "tweezer",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "name": "Tweezer",
     "description": "Select a page element and create a Tweezer issue card in Langboard.",
     "capabilities": [

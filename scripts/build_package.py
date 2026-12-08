@@ -7,7 +7,15 @@ import hashlib
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = __import__("json").loads((ROOT / "manifest.json").read_bytes())["declaration"]["version"]
 OUT = ROOT / "dist" / f"tweezer-{VERSION}.zip"
-FILES = ["manifest.json", "panel/index.html", "panel/panel.js", "panel/assets/tweezer-picker.svg"]
+FILES = [
+    "manifest.json",
+    "panel/index.html",
+    "panel/panel.js",
+    "panel/view.mjs",
+    "panel/host.mjs",
+    "panel/sdk/index.mjs",
+    "panel/assets/tweezer-picker.svg",
+]
 OUT.parent.mkdir(exist_ok=True)
 with ZipFile(OUT, "w", ZIP_DEFLATED) as archive:
     for name in FILES:
