@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Tweezer",
-  "version": "0.1.5",
-  "description": "Select a page element and create a Langboard app card with screenshots.",
+  "version": "0.2.0",
+  "description": "Select any page element, capture annotated screenshots or recordings, and create a Langboard card in seconds.",
   "permissions": [
     "activeTab",
     "scripting",

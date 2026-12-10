@@ -1,9 +1,30 @@
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const digest = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 function captureFailure(kind, reason) {
   return { kind, status: "failed", reason, captured_at: (/* @__PURE__ */ new Date()).toISOString(), width: 0, height: 0, sha256: "", bytes: 0 };
 }
-async function capturePage(tab, selection, stillCurrent) {
+
+function drawHighlight(ctx, rect, scaleX, scaleY) {
+  if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) return;
+  const x = rect.x * scaleX;
+  const y = rect.y * scaleY;
+  const w = rect.width * scaleX;
+  const h = rect.height * scaleY;
+  const pad = Math.max(2, Math.round(2 * scaleX));
+  ctx.save();
+  ctx.fillStyle = "rgba(124, 58, 237, 0.12)";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = Math.max(4, Math.round(5 * scaleX));
+  ctx.strokeRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
+  ctx.strokeStyle = "#7c3aed";
+  ctx.lineWidth = Math.max(2, Math.round(3 * scaleX));
+  ctx.strokeRect(x - pad, y - pad, w + pad * 2, h + pad * 2);
+  ctx.restore();
+}
+
+async function capturePage(tab, selection, stillCurrent, { annotate = true, fullPage = true } = {}) {
   const result = [];
   const tabId = tab.id;
   const check = async () => {
@@ -15,7 +36,9 @@ async function capturePage(tab, selection, stillCurrent) {
     if (blob.size > 6 * 1024 * 1024) return captureFailure(kind, "memory_limit");
     const bytes = await blob.arrayBuffer();
     let binary = "";
-    for (let offset = 0; offset < bytes.byteLength; offset += 8192) binary += String.fromCharCode(...new Uint8Array(bytes, offset, Math.min(8192, bytes.byteLength - offset)));
+    for (let offset = 0; offset < bytes.byteLength; offset += 8192) {
+      binary += String.fromCharCode(...new Uint8Array(bytes, offset, Math.min(8192, bytes.byteLength - offset)));
+    }
     return {
       kind,
       status: reason === "none" ? "complete" : "partial",
@@ -25,12 +48,12 @@ async function capturePage(tab, selection, stillCurrent) {
       height,
       bytes: bytes.byteLength,
       sha256: await digest(bytes),
-      data_url: `data:image/jpeg;base64,${btoa(binary)}`
+      data_url: `data:image/jpeg;base64,${btoa(binary)}`,
     };
   };
   const shot = async () => {
     await check();
-    const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 85 });
+    const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 86 });
     await check();
     return await (await fetch(url)).blob();
   };
@@ -41,26 +64,43 @@ async function capturePage(tab, selection, stillCurrent) {
         chrome.tabs.sendMessage(tabId, message),
         new Promise((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error("capture_failed")), 5e3);
-        })
+        }),
       ]);
     } finally {
       clearTimeout(timer);
     }
   };
+
   let prepared = false;
   let metrics;
   try {
     await check();
-    prepared = true;
-    metrics = await pageMessage({ type: "capture:prepare" });
-    if (!metrics || !metrics.width || !metrics.height) throw new Error("capture_failed");
+    if (fullPage) {
+      prepared = true;
+      metrics = await pageMessage({ type: "capture:prepare" }).catch(() => null);
+    }
     const viewportBlob = await shot();
     const viewportBitmap = await createImageBitmap(viewportBlob);
-    result.push(await image(viewportBlob, "viewport", viewportBitmap.width, viewportBitmap.height));
     const bitmapWidth = viewportBitmap.width;
     const bitmapHeight = viewportBitmap.height;
-    const scaleX = bitmapWidth / metrics.width;
-    const scaleY = bitmapHeight / metrics.height;
+    const scaleX = metrics?.width ? bitmapWidth / metrics.width : (selection?.viewport?.width ? bitmapWidth / selection.viewport.width : 1);
+    const scaleY = metrics?.height ? bitmapHeight / metrics.height : (selection?.viewport?.height ? bitmapHeight / selection.viewport.height : 1);
+
+    let finalViewportBlob = viewportBlob;
+    if (annotate && selection?.viewport_rect) {
+      const vpCanvas = new OffscreenCanvas(bitmapWidth, bitmapHeight);
+      const vpCtx = vpCanvas.getContext("2d");
+      vpCtx.drawImage(viewportBitmap, 0, 0);
+      drawHighlight(vpCtx, selection.viewport_rect, scaleX, scaleY);
+      finalViewportBlob = await vpCanvas.convertToBlob({ type: "image/jpeg", quality: 0.86 });
+    }
+    result.push(await image(finalViewportBlob, "viewport", bitmapWidth, bitmapHeight));
+
+    if (!fullPage || !metrics || !metrics.width || !metrics.height) {
+      viewportBitmap.close();
+      return result;
+    }
+
     const clip = metrics.clip;
     const tile = clip ?? { left: 0, top: 0, width: metrics.width, height: metrics.height };
     const shellWidth = metrics.width - tile.width;
@@ -117,21 +157,26 @@ async function capturePage(tab, selection, stillCurrent) {
         }
       }
     }
-    if (metrics.nested_scroll || !clip && metrics.page_height <= metrics.height && selection.rect.y + selection.rect.height > metrics.page_height) reason = "unsupported_scroll";
+    if (annotate && selection?.rect && !clip) {
+      drawHighlight(ctx, selection.rect, scaleX, scaleY);
+    }
+    if (metrics.nested_scroll || !clip && metrics.page_height <= metrics.height && selection?.rect && selection.rect.y + selection.rect.height > metrics.page_height) {
+      reason = "unsupported_scroll";
+    }
     result.push(await image(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 }), "full_page", canvas.width, canvas.height, reason));
   } catch (error) {
     const candidate = error instanceof Error ? error.message : "capture_failed";
     const reason = ["too_large", "page_changed", "tab_inactive", "cancelled", "unsupported_scroll", "memory_limit"].includes(candidate) ? candidate : "capture_failed";
     if (!result.some((item) => item.kind === "viewport")) result.push(captureFailure("viewport", reason));
-    if (!result.some((item) => item.kind === "full_page")) result.push(captureFailure("full_page", reason));
+    if (fullPage && !result.some((item) => item.kind === "full_page")) result.push(captureFailure("full_page", reason));
   } finally {
-    if (prepared) await pageMessage({ type: "capture:restore" }).catch(() => {
-    });
+    if (prepared) await pageMessage({ type: "capture:restore" }).catch(() => {});
   }
   return result;
 }
+
 export {
   captureFailure,
   capturePage,
-  digest
+  digest,
 };

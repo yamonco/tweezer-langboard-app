@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, findAttachment, LangboardError, LangboardSession, normalizeApiAddress, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, deriveUiOrigin, findAttachment, formatFeedbackMarkdown, LangboardError, LangboardSession, normalizeApiAddress, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -120,4 +120,53 @@ test("native OAuth board discovery can read starred boards separately", async ()
   const favorites = await session.listFavoriteBoards();
   assert.deepEqual(favorites, [{ uid: "Board000001", title: "Tweezer" }]);
   assert.deepEqual(calls, [{ name: "get_starred_projects", args: {} }]);
+});
+
+test("deriveUiOrigin maps API origins to their corresponding Langboard UI origins", () => {
+  assert.equal(deriveUiOrigin("https://api-langboard.yamon.io"), "https://langboard.yamon.io");
+  assert.equal(deriveUiOrigin("https://api.langboard.example"), "https://langboard.example");
+  assert.equal(deriveUiOrigin("https://langboard.example"), "https://langboard.example");
+});
+
+test("formatFeedbackMarkdown produces readable Markdown instead of raw JSON", () => {
+  const md = formatFeedbackMarkdown({
+    feedback: "버튼 정렬이 어긋납니다.",
+    selection: {
+      tag: "button",
+      selector: "#save-btn",
+      text: "저장하기",
+      url: "https://app.example/settings",
+      page_title: "설정",
+      rect: { x: 120, y: 340, width: 88, height: 36 },
+      viewport: { width: 1440, height: 900 },
+    },
+    actions: [{ at: "2026-12-11T04:00:00.000Z", type: "click", tag: "button", name: "#save-btn" }],
+  });
+  assert.match(md, /버튼 정렬이 어긋납니다\./);
+  assert.match(md, /### 대상 요소/);
+  assert.match(md, /#save-btn/);
+  assert.match(md, /88×36px/);
+  assert.match(md, /### 사용자 흐름 로그/);
+});
+
+test("createDirectCard submits through MCP create_card with idempotent request_uuid", async () => {
+  const calls = [];
+  const session = new LangboardSession("https://api-langboard.yamon.io", {
+    callTool: async ({ name, arguments: args }) => {
+      calls.push({ name, args });
+      return { structuredContent: { card: { uid: "Card0000099" }, created: true } };
+    },
+  }, "token");
+  const receipt = await session.createDirectCard("Board000001", {
+    title: "버튼 정렬 수정",
+    description: "상세 설명",
+    columnUid: "leftmost",
+    priority: "P1",
+    requestUuid: "11111111-1111-4111-8111-111111111111",
+  });
+  assert.deepEqual(receipt, { card_uid: "Card0000099", created: true });
+  assert.equal(calls[0].name, "create_card");
+  assert.equal(calls[0].args.priority, "P1");
+  assert.equal(calls[0].args.column_uid, "leftmost");
+  assert.equal(calls[0].args.request_uuid, "11111111-1111-4111-8111-111111111111");
 });

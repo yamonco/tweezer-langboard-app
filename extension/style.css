@@ -1,19 +1,27 @@
 @import "tailwindcss" source(none);
 @source "./index.html";
+@source "./composer.js";
 @plugin "daisyui";
 
 :root { color-scheme: light dark; }
 body { min-width: 320px; background: #f7f7f5; color: #222321; }
 main { min-height: 100vh; }
-h2 { font-size: .95rem; font-weight: 600; }
-.section-heading { display: flex; align-items: flex-start; gap: .75rem; padding-top: .25rem; }
-.section-heading p { margin-top: .2rem; color: color-mix(in srgb, currentColor 62%, transparent); font-size: .8rem; line-height: 1.35; }
-.step { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; flex: 0 0 1.5rem; border: 1px solid #b9b9b2; border-radius: 999px; color: #565751; font-size: .75rem; font-variant-numeric: tabular-nums; }
-.hint { margin-top: -.25rem; color: #6c6d68; font-size: .75rem; line-height: 1.4; }
-button, input, select, textarea { border-radius: .625rem; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, #6957c7 38%, transparent); outline-offset: 2px; }
+h2 { font-size: .9rem; font-weight: 600; }
+.section-heading { display: flex; align-items: flex-start; gap: .65rem; }
+.section-heading p { margin-top: .15rem; color: color-mix(in srgb, currentColor 62%, transparent); font-size: .78rem; line-height: 1.35; }
+.step { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; flex: 0 0 1.4rem; border: 1px solid #b9b9b2; border-radius: 999px; color: #565751; font-size: .72rem; font-variant-numeric: tabular-nums; }
+.hint { color: #6c6d68; font-size: .74rem; line-height: 1.4; }
+.status-dot { width: .5rem; height: .5rem; border-radius: 999px; background: #22c55e; flex: 0 0 .5rem; }
+.selection-chip { padding: .4rem .6rem; border-radius: .5rem; background: color-mix(in srgb, #7c3aed 10%, transparent); border: 1px solid color-mix(in srgb, #7c3aed 32%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.preview-card { overflow: hidden; border-radius: .55rem; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); }
+.preview-card figcaption { display: flex; align-items: center; justify-content: space-between; gap: .35rem; padding: .35rem .5rem; font-size: .72rem; font-weight: 500; }
+.preview-card img { display: block; width: 100%; max-height: 150px; object-fit: cover; object-position: top; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+.status-bar:empty { display: none; }
+.status-bar { padding: .45rem .65rem; border-radius: .5rem; background: color-mix(in srgb, currentColor 6%, transparent); line-height: 1.4; }
+button, input, select, textarea { border-radius: .55rem; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 38%, transparent); outline-offset: 2px; }
 @media (prefers-color-scheme: dark) {
-  body { background: #19191b; color: #f0f0ec; }
+  body { background: #16161a; color: #f0f0ec; }
   .hint, .section-heading p { color: #a8a8a1; }
   .step { border-color: #66665f; color: #c9c9c1; }
 }

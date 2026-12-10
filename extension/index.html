@@ -3,60 +3,149 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Tweezer · Langboard element feedback</title>
+  <title>Tweezer · Langboard</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="composer.js"></script>
 </head>
 <body>
-<main class="mx-auto max-w-lg space-y-5 p-4">
-  <header class="space-y-1 border-b border-base-300 pb-4">
-    <p class="text-xs font-medium uppercase tracking-[0.12em] text-base-content/60">Langboard app</p>
-    <h1 class="text-2xl font-semibold tracking-tight">Tweezer</h1>
-    <p class="text-sm leading-5 text-base-content/70">요소를 고르고 의견을 남겨 Langboard 카드로 보냅니다.</p>
+<main class="mx-auto max-w-lg space-y-4 p-4">
+  <header class="flex items-center justify-between gap-2 border-b border-base-300 pb-3">
+    <div class="flex items-center gap-2.5">
+      <img src="icon-32.png" alt="Tweezer" class="h-7 w-7 rounded-lg">
+      <div>
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-base font-semibold tracking-tight">Tweezer</h1>
+          <span class="badge badge-xs badge-ghost">v0.2.0</span>
+        </div>
+        <p class="text-xs text-base-content/65">웹 화면 요소를 집어 Langboard 카드로 등록</p>
+      </div>
+    </div>
+    <button id="disconnect" class="btn btn-ghost btn-xs text-base-content/70" type="button" hidden>로그아웃</button>
   </header>
-  <form id="connection" class="space-y-2">
-    <div class="section-heading"><span class="step">1</span><div><h2>Langboard 연결</h2><p>보드 목록과 인증은 Langboard가 관리합니다.</p></div></div>
-    <label for="server" class="label">Langboard API 주소</label>
-    <input id="server" class="input w-full" type="text" inputmode="url" autocomplete="url" value="https://api-langboard.yamon.io" placeholder="https://api-langboard.yamon.io">
-    <p class="hint">예: https://api-langboard.yamon.io</p>
-    <button class="btn btn-primary w-full">Langboard로 로그인</button>
+
+  <form id="connection" class="space-y-3 rounded-box border border-base-300 bg-base-100/70 p-4">
+    <div class="section-heading">
+      <span class="step">1</span>
+      <div>
+        <h2>Langboard 연결</h2>
+        <p>한 번 로그인하면 브라우저 세션 동안 자동으로 유지됩니다.</p>
+      </div>
+    </div>
+    <div class="space-y-1.5">
+      <label for="server" class="label text-xs font-medium">Langboard API 주소</label>
+      <input id="server" class="input input-sm w-full" type="text" inputmode="url" autocomplete="url" value="https://api-langboard.yamon.io" placeholder="https://api-langboard.yamon.io">
+    </div>
+    <button class="btn btn-primary btn-sm w-full">Langboard로 로그인</button>
   </form>
-  <form id="feedback" class="space-y-3" hidden>
-    <div class="section-heading"><span class="step">2</span><div><h2>카드 위치</h2><p>카드를 만들 보드와 승인된 사이트를 선택합니다.</p></div></div>
-    <label for="board" class="label">Langboard 보드</label>
-    <select id="board" class="select w-full" required></select>
-    <div class="rounded-box border border-base-300 bg-base-200/40 p-3 text-sm">
-      <p id="site-map" class="mb-2 text-base-content/70">현재 사이트를 확인하는 중</p>
-      <label class="label cursor-pointer justify-start gap-2 p-0">
-        <input id="remember-site" class="checkbox checkbox-sm" type="checkbox">
-        <span>이 사이트에 선택한 보드 기억</span>
+
+  <div id="connected-bar" class="flex items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-200/50 px-3 py-1.5 text-xs" hidden>
+    <span class="flex items-center gap-1.5 truncate">
+      <span class="status-dot"></span>
+      <span id="connected-origin" class="truncate font-medium"></span>
+    </span>
+    <span id="site-badge" class="truncate text-base-content/60"></span>
+  </div>
+
+  <form id="feedback" class="space-y-3.5" hidden>
+    <section class="space-y-2.5 rounded-box border border-base-300 bg-base-100/60 p-3">
+      <div class="space-y-1">
+        <label for="board" class="label text-xs font-medium">대상 보드</label>
+        <select id="board" class="select select-sm w-full" required></select>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <label for="column" class="label text-xs font-medium">칼럼</label>
+          <select id="column" class="select select-sm w-full">
+            <option value="leftmost">첫 번째 칼럼 (자동)</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label for="priority" class="label text-xs font-medium">우선순위</label>
+          <select id="priority" class="select select-sm w-full">
+            <option value="P0">P0 · 긴급</option>
+            <option value="P1">P1 · 높음</option>
+            <option value="P2" selected>P2 · 보통</option>
+            <option value="P3">P3 · 낮음</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="flex cursor-pointer items-center gap-2 text-xs text-base-content/75">
+        <input id="remember-site" class="checkbox checkbox-xs" type="checkbox">
+        <span id="site-map" class="truncate">이 사이트에 선택한 보드 기억</span>
       </label>
+
+      <details id="app-mode-panel" class="rounded-lg border border-base-300/80 bg-base-200/35 px-2.5 py-2 text-xs">
+        <summary class="cursor-pointer font-medium text-base-content/75 select-none">앱 연결 모드 (선택 · 관리자 자격 증명)</summary>
+        <div class="mt-2.5 space-y-2">
+          <p class="hint">일반 카드 등록에는 필요하지 않습니다. 앱 소유 카드로 등록할 때만 입력하세요.</p>
+          <input id="credential" class="input input-xs w-full" type="password" autocomplete="off" maxlength="248" placeholder="Tweezer 연결 자격 증명">
+          <button id="load-resources" class="btn btn-outline btn-xs w-full" type="button">승인된 사이트 불러오기</button>
+          <select id="resource" class="select select-xs w-full" disabled>
+            <option value="">승인된 사이트 미사용 (일반 카드)</option>
+          </select>
+        </div>
+      </details>
+    </section>
+
+    <section class="space-y-2.5 rounded-box border border-base-300 bg-base-100/60 p-3">
+      <div class="grid grid-cols-2 gap-2">
+        <button id="pick" class="btn btn-primary btn-sm w-full" type="button">요소 선택 + 캡처</button>
+        <button id="quick-capture" class="btn btn-outline btn-sm w-full" type="button">현재 화면 캡처</button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/75">
+        <label class="flex cursor-pointer items-center gap-1.5">
+          <input id="opt-fullpage" class="checkbox checkbox-xs" type="checkbox" checked>
+          <span>전체 페이지 포함</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-1.5">
+          <input id="opt-annotate" class="checkbox checkbox-xs" type="checkbox" checked>
+          <span>선택 요소 강조</span>
+        </label>
+        <button id="clear-capture" class="btn btn-ghost btn-xs" type="button" hidden>초기화</button>
+      </div>
+
+      <output id="selection" class="selection-chip block text-xs" hidden></output>
+      <div id="previews" class="grid grid-cols-2 gap-2"></div>
+
+      <div class="border-t border-base-300/70 pt-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-base-content/80">화면 녹화 (선택)</span>
+          <button id="record" class="btn btn-outline btn-xs" type="button">녹화 시작</button>
+        </div>
+        <video id="recording-preview" class="w-full rounded-lg border border-base-300" controls playsinline hidden></video>
+      </div>
+    </section>
+
+    <section class="space-y-2.5">
+      <div class="space-y-1">
+        <label for="title" class="label text-xs font-medium">카드 제목</label>
+        <input id="title" class="input input-sm w-full" maxlength="200" placeholder="예: 로그인 버튼 정렬 깨짐" required>
+      </div>
+      <div class="space-y-1">
+        <label for="details" class="label text-xs font-medium">요청사항</label>
+        <textarea id="details" class="textarea textarea-sm min-h-24 w-full" maxlength="8000" placeholder="무엇을 바꾸면 좋을지 적어 주세요."></textarea>
+      </div>
+      <button id="submit" class="btn btn-primary w-full" disabled>Langboard 카드 만들기</button>
+    </section>
+
+    <div id="created-banner" class="rounded-box border border-primary/30 bg-primary/10 p-3 text-xs space-y-1.5" hidden>
+      <div class="flex items-center justify-between gap-2">
+        <strong id="created-title" class="truncate text-sm"></strong>
+        <a id="created-link" class="btn btn-primary btn-xs shrink-0" href="#" target="_blank" rel="noopener noreferrer">열기 ↗</a>
+      </div>
+      <div id="card-state" class="text-base-content/75" role="status" aria-live="polite"></div>
     </div>
-    <label for="credential" class="label">Tweezer 연결 자격 증명</label>
-    <input id="credential" class="input w-full" type="password" autocomplete="off" maxlength="248" required>
-    <p class="hint">보드 관리자가 앱 승인과 사이트 리소스 권한을 먼저 부여해야 합니다.</p>
-    <button id="load-resources" class="btn btn-outline w-full" type="button">승인된 사이트 불러오기</button>
-    <label for="resource" class="label">승인된 사이트 리소스</label>
-    <select id="resource" class="select w-full" required disabled>
-      <option value="">보드를 선택한 뒤 사이트를 불러오세요</option>
-    </select>
-    <div class="section-heading"><span class="step">3</span><div><h2>의견 작성</h2><p>페이지에서 대상을 고르고 캡처를 확인합니다.</p></div></div>
-    <button id="pick" class="btn btn-primary w-full" type="button">페이지에서 요소 선택</button>
-    <output id="selection" class="block text-sm"></output>
-    <div class="rounded-box border border-base-300 bg-base-200/40 p-3 space-y-2">
-      <div class="flex items-center justify-between gap-3"><span class="text-sm font-medium">사용자 흐름 녹화</span><button id="record" class="btn btn-outline btn-sm" type="button">녹화 시작</button></div>
-      <p class="hint">브라우저가 선택한 화면을 녹화합니다. 비밀번호와 연결 자격 증명은 기록하지 않습니다.</p>
-      <video id="recording-preview" class="w-full rounded-lg" controls playsinline hidden></video>
-    </div>
-    <label for="title" class="label">카드 제목</label>
-    <input id="title" class="input w-full" maxlength="200" required>
-    <label for="details" class="label">요청사항</label>
-    <textarea id="details" class="textarea min-h-32 w-full" maxlength="8000" placeholder="무엇을 바꾸면 좋을지 적어 주세요."></textarea>
-    <div id="previews" class="space-y-2"></div>
-    <button id="submit" class="btn btn-primary w-full" disabled>Langboard 카드 만들기</button>
-    <div id="card-state" class="text-sm text-base-content/70" role="status" aria-live="polite"></div>
+
+    <section id="recent-section" class="space-y-1.5 border-t border-base-300 pt-3" hidden>
+      <h2 class="text-xs font-semibold text-base-content/65">최근 등록한 카드</h2>
+      <ul id="recent-list" class="space-y-1 text-xs"></ul>
+    </section>
   </form>
-  <p id="status" class="text-sm" role="status" aria-live="polite"></p>
+
+  <p id="status" class="status-bar text-xs" role="status" aria-live="polite"></p>
 </main>
 </body>
 </html>
