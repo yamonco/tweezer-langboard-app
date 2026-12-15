@@ -16,7 +16,7 @@ The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackag
 ## Release checks
 
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
-Release `0.2.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read`.
+Release `0.2.1` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read` (the same set as `0.2.0`); it differs from `0.2.0` only in the extension it carries (0.5.1, which keeps picking working right after an update).
 The card's evidence files, body images and metadata go through the signed-in person's own session on
 app-owned cards too, which the SDK keeps available to users and user-delegated clients, so no attachment
 capability is declared. App-owned element feedback cards identify
@@ -25,7 +25,7 @@ the purple `🟣` marker.
 
 ## Catalog entry
 
-Release `v0.2.0` is published (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.2.0) with the catalog asset `langboard-app-tweezer.zip`. The server's own `download_official_package` and `validate_package` (run from `OfficialAppPackages.py` with this entry added in memory) accept it: the asset is the release's only one by that name, its GitHub digest, address and size match, and the declaration carries key `tweezer` and version `0.2.0`. The line the server catalog needs:
+Release `v0.2.1` is published (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.2.1) with the catalog asset `langboard-app-tweezer.zip`. The server's own `download_official_package` and `validate_package` (run from `OfficialAppPackages.py` with this entry added in memory) accept it: the asset is the release's only one by that name, its GitHub digest, address and size match, and the declaration carries key `tweezer` and version `0.2.1`. The line the server catalog needs:
 
 ```python
 OfficialApp("tweezer", "yamonco/tweezer-langboard-app", "langboard-app-tweezer.zip", "Tweezer", "Page problem reports picked in Chrome, with evidence and position metadata.", "development"),
@@ -35,8 +35,8 @@ It follows the key of the declaration, not the `-panel` suffix of the signal-inb
 
 ## Administrator installation
 
-The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.0`, asset `langboard-app-tweezer.zip`
-(the build writes the same bytes as `tweezer-0.2.0.zip`). The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
+The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.1`, asset `langboard-app-tweezer.zip`
+(the build writes the same bytes as `tweezer-0.2.1.zip`). The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
 
 1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read` capabilities.
 2. Grant Tweezer to the target board and select one approved `site` resource.
