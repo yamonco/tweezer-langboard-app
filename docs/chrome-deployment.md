@@ -6,7 +6,8 @@ the Chrome Web Store. Use an unpacked build only for development and QA.
 
 | Artifact | Installer | Source |
 | --- | --- | --- |
-| `tweezer-chrome-<version>.zip` | Chrome Web Store Developer Dashboard | `extension/` |
+| `tweezer-chrome-<version>-store.zip` (manifest `key` stripped) | Chrome Web Store Developer Dashboard, existing item | `extension/` |
+| `tweezer-chrome-<version>.zip` (manifest `key` kept) | Local QA, unpacked load after extraction | `extension/` |
 | `tweezer-<version>.zip` | Langboard official catalog or administrator package upload | Root app manifest and `panel/` |
 
 ## Build the Chrome ZIP
@@ -15,24 +16,32 @@ Build from a clean, reviewed commit using Node.js 22, npm and Python 3:
 
 ```sh
 npm ci
-node --test extension/langboard.test.js
+node --test extension/*.test.js
 npm run build:extension
 python3 scripts/validate_package.py
 python3 scripts/package_extension.py
 ```
 
-The build produces `dist/extension/` and `dist/tweezer-chrome-<version>.zip`.
-The ZIP places the MV3 `manifest.json` at its root and contains only extension
-runtime assets. Record the source commit and printed SHA-256 in the release
-notes. Increment `extension/manifest.json`'s version before uploading a Chrome
-Web Store update. Catalog and extension versions can change independently.
+The build produces `dist/extension/`, `dist/tweezer-chrome-<version>.zip`
+(keeps the manifest key), and `dist/tweezer-chrome-<version>-store.zip` (key
+stripped). The store ZIP places the MV3 `manifest.json` at its root and
+contains only extension runtime assets. Record the source commit and printed
+SHA-256 in the release notes. Increment `extension/manifest.json`'s version
+before uploading a Chrome Web Store update. Catalog and extension versions can
+change independently.
+
+The store item is already published, so its ID stays `ipfidfcpmmjbeeejfiidbalbaholffio`.
+`extension/manifest.json` carries that item's public key as `key`, so the
+unpacked/QA build resolves to the same ID and setup links (built from
+`chrome.runtime.id`) are identical for store and unpacked installs.
 
 ## Run an unpacked QA build
 
 1. Open `chrome://extensions` in a designated QA Chrome profile. Enable Developer
    mode and load `dist/extension/` using **Load unpacked**. If using a ZIP, verify
    its SHA-256, then extract it first.
-2. Read the installed ID on that page and record the actual value. Unpacked IDs depend on the extension key and Chrome profile. Do not copy a stale QA ID into the OAuth configuration.
+2. Read the installed ID on that page and record the actual value. Do not copy a
+   stale QA ID into the OAuth configuration.
 3. Configure the Langboard QA host for the installed ID using the settings below.
    Install the Tweezer catalog package on that host. Grant the app on a QA board,
    map Backlog, select an approved site resource and obtain an authorized Tweezer
@@ -42,7 +51,11 @@ Web Store update. Catalog and extension versions can change independently.
 
 Set the server to the Langboard API HTTPS origin. Tweezer expects the native
 OAuth issuer at `<api-origin>/mcp/oauth` and uses dynamic public-client
-registration with PKCE S256 and the `mcp:access` scope.
+registration with PKCE S256. The requested scope is `mcp:access` when the
+authorization-server metadata advertises it. Otherwise Tweezer requests every
+advertised scope except `offline_access`. A host configured with plain OIDC
+scopes rejects `mcp:access` at registration, so read `scopes_supported` from
+discovery before diagnosing a login failure.
 
 | Setting | Required value |
 | --- | --- |
@@ -65,22 +78,43 @@ connection credentials.
 
 ## Publish through the Chrome Web Store
 
-1. Use the project's publisher account in the Chrome Developer Dashboard. Create
-   the Tweezer item once. For updates, upload to that same item to preserve the
-   production identity.
-2. Upload `dist/tweezer-chrome-<version>.zip`. Confirm the version and the Store
-   item ID. The generated unpacked QA ID may differ. To test with the Store ID in
-   an unpacked build, use that item's public key and verify the actual Chrome ID.
-   Update the production OAuth origin and redirect to match before rollout.
-3. Complete the English listing, screenshot assets, privacy disclosures and
-   distribution settings. Explain that Tweezer sends the selected element, issue
-   text and both user-reviewed screenshots to the chosen Langboard instance.
-   Explain that it requests host access when the user connects to their API.
-   Supply a privacy policy and use sample pages and a non-production board in
-   review instructions. Keep reviewer access details in the Store dashboard.
-4. Submit for review. Install the approved build from the Store and run the
-   acceptance flow below before broad distribution. Record the Store item ID,
-   extension version, source commit and ZIP digest.
+Tweezer is already a public store item — ID
+`ipfidfcpmmjbeeejfiidbalbaholffio`, listing language 한국어, category 워크플로 및
+계획. Do not create a new item; upload updates to the same one to keep the
+identity and ratings.
+
+1. Upload `dist/tweezer-chrome-0.4.0-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.4.0) and that the store ID
+   still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
+2. **Store listing**: paste the 0.4.0 copy from
+   [docs/store-listing.md](store-listing.md) — Korean summary and detailed
+   description, English variant for the English locale, screenshots of the real
+   experience (pick, confirm sheet, completion screen), and version notes.
+3. **Privacy practices**: tick Website content, User activity, and
+   Authentication information; answer the dashboard questions (core
+   functionality only, no sale, no human review) and keep the three Limited Use
+   certifications checked. Add justifications for the new `contextMenus`
+   permission, the optional per-origin host permission, and the web-accessible
+   setup page — see [docs/store-listing.md](store-listing.md) section 4. Keep
+   the privacy policy URL
+   `https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md`.
+4. **Distribution**: keep the item public on the same listing; no region or
+   pricing changes for this release.
+5. Paste the reviewer notes (store-listing.md section 7) into the dashboard's
+   notes field, then submit for review.
+6. After approval, install the store build and run the acceptance flow below
+   before announcing the update. Record the store item ID, extension version,
+   source commit and ZIP digest.
+
+Release checklist before every upload:
+
+```sh
+node --test extension/*.test.js
+npm run build:extension
+python3 scripts/package_extension.py
+python3 scripts/validate_package.py
+git diff --check
+```
 
 See Google's [publishing guide](https://developer.chrome.com/docs/webstore/publish),
 [manifest key guide](https://developer.chrome.com/docs/extensions/reference/manifest/key)
@@ -110,6 +144,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
 | Session expired | Sign in again to the same API origin. The draft request identity remains the reconciliation key. |
+| Setup link does nothing | Confirm the link uses the installed ID (`chrome.runtime.id`); the store build uses `ipfidfcpmmjbeeejfiidbalbaholffio`. |
 
 ## Release the Langboard catalog package
 

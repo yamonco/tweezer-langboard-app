@@ -1,14 +1,28 @@
-import { capturePage } from "./capture.js";
+import { capturePage, cropImage, decodeCapture, elementCrop, elementHighlight } from "./capture.js";
+import { openEditor } from "./editor.js";
 import {
   apiOrigin,
+  cardUrl,
   connectSdk,
-  deriveUiOrigin,
-  formatFeedbackMarkdown,
   isNativeUid,
   normalizeApiAddress,
   reconnectSdk,
   TWEEZER_CARD_PRESENTATION,
 } from "./langboard.js";
+import { QUICK_PHRASES, STEPS, currentStep, friendlyError, suggestTitle } from "./friendly.js";
+import { mountSteps } from "./steps.js";
+import { mountChips } from "./chips.js";
+import { openConfirmSheet } from "./confirm-sheet.js";
+import { applyPrefs, createPrefStore, playCue } from "./prefs.js";
+import { speak, stopSpeaking } from "./speech.js";
+import { getActiveServerExtra, listServers, rememberServer, setActiveServer } from "./server.js";
+import { markTourSeen, mountTour, openHelp, shouldShowTour } from "./onboarding.js";
+import { buildDraft, confirmSummary, previewFiles } from "./panel-draft.js";
+import { createRecorder } from "./panel-record.js";
+import { createRecentCards } from "./panel-recent.js";
+import { createWorkspace } from "./panel-workspace.js";
+import { attachFieldVoice, createTabVoiceRelay, createVoiceCoordinator, MIC_ICON } from "./panel-voice.js";
+import { checkAddress, renderServerList } from "./panel-connection.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
@@ -17,7 +31,14 @@ const connectedOrigin = byId("connected-origin");
 const siteBadge = byId("site-badge");
 const disconnectButton = byId("disconnect");
 const feedback = byId("feedback");
-const signIn = connection.querySelector("button");
+const signIn = connection.querySelector('button[type="submit"]');
+const stepsEl = byId("steps");
+const status = byId("status");
+const serverListWrap = byId("server-list-wrap");
+const serverList = byId("server-list");
+const server = byId("server");
+const verifyButton = byId("verify-server");
+const verifyResult = byId("verify-result");
 const board = byId("board");
 const column = byId("column");
 const priority = byId("priority");
@@ -27,110 +48,196 @@ const resource = byId("resource");
 const credential = byId("credential");
 const loadResources = byId("load-resources");
 const submit = byId("submit");
-const status = byId("status");
 const pick = byId("pick");
+const pickHint = byId("pick-hint");
 const quickCapture = byId("quick-capture");
 const clearCapture = byId("clear-capture");
-const optFullpage = byId("opt-fullpage");
-const optAnnotate = byId("opt-annotate");
-const selectionOut = byId("selection");
-const previews = byId("previews");
+const optOverview = byId("opt-overview");
+const payload = byId("payload");
+const payloadCount = byId("payload-count");
+const payloadEmpty = byId("payload-empty");
+const titleInput = byId("title");
+const titleHint = byId("title-hint");
+const detailsInput = byId("details");
+const requestPhrases = byId("request-phrases");
 const recordButton = byId("record");
+const recordProgress = byId("record-progress");
 const recordingPreview = byId("recording-preview");
-const createdBanner = byId("created-banner");
-const createdTitle = byId("created-title");
-const createdLink = byId("created-link");
+const recordRemove = byId("record-remove");
+const includeTypedValues = byId("include-typed-values");
+const doneEl = byId("done");
+const doneTitle = byId("done-title");
 const cardState = byId("card-state");
+const doneOpen = byId("done-open");
+const doneFollowup = byId("done-followup");
+const followupBox = byId("followup-box");
+const followupText = byId("followup-text");
+const followupSend = byId("followup-send");
+const doneNew = byId("done-new");
 const recentSection = byId("recent-section");
 const recentList = byId("recent-list");
-const server = byId("server");
-const titleInput = byId("title");
-const detailsInput = byId("details");
-const fields = [board, column, priority, resource, titleInput, detailsInput];
+const overlayRoot = byId("overlay-root");
+const editor = byId("editor");
+const fields = [board, column, priority, resource, credential, titleInput, detailsInput];
 
 const STORAGE_API_ORIGIN = "tweezer.apiOrigin";
 const STORAGE_SITE_BOARDS = "tweezer.siteBoards";
-const STORAGE_RECENT_CARDS = "tweezer.recentCards";
 const SESSION_AUTH_KEY = "tweezer.session";
 const SESSION_CREDS_KEY = "tweezer.boardCredentials";
+const AUTOSTART_KEY = "tweezer.autostart";
+const AUTOSTART_MAX_AGE_MS = 120_000;
+const STEP_ORDER = STEPS.map((step) => step.id);
 
 let session = null;
 let origin = "";
+let serverExtra = { ui: "", help: "", at: 0 };
+let savedServers = [];
+let learnedUiOrigin = ""; // PUBLIC_UI_URL learned from board identity, per session
 let siteHost = "";
-let pendingTab = null;
-let selection = null;
-let images = [];
-let draft = null;
+let pageTitle = "";
+let pageUrl = "";
+let picking = false;
+let items = [];
+let draft = null; // frozen submission; retries resend exactly this card
+let workspaceBoard = ""; // board uid restored from the workspace snapshot
 let submitting = false;
-let mediaRecorder = null;
-let recordingChunks = [];
-let recording = null;
-let actions = [];
 let cardPollTimer = null;
 let polledCard = null;
+let lastReport = null;
+let lastStateText = ""; // latest polled card state, so showDone never un-does a poll
+let titleAuto = false;
+let tourShown = false;
+let prefs = { sounds: true, confirmBeforeSend: true, voiceReadback: false, includeTypedValues: false, largeText: false, highContrast: false };
+const pinTabs = new Set();
 const uncertainUploads = new Set();
 
+// --- Prefs ------------------------------------------------------------------------------------
+const prefStore = createPrefStore();
+
+function syncPrefControls() {
+  byId("toggle-large").setAttribute("aria-pressed", String(prefs.largeText));
+  byId("toggle-contrast").setAttribute("aria-pressed", String(prefs.highContrast));
+  includeTypedValues.checked = Boolean(prefs.includeTypedValues);
+}
+
+byId("toggle-large").addEventListener("click", () => void prefStore.set({ largeText: !prefs.largeText }));
+byId("toggle-contrast").addEventListener("click", () => void prefStore.set({ highContrast: !prefs.highContrast }));
+includeTypedValues.addEventListener("change", () => void prefStore.set({ includeTypedValues: includeTypedValues.checked }));
+prefStore.subscribe((next) => {
+  prefs = next;
+  applyPrefs(document.documentElement, prefs);
+  syncPrefControls();
+});
+
+// Gentle sound plus optional spoken readback for the three key moments.
+function sayCue(kind, text) {
+  playCue(kind, { enabled: prefs.sounds });
+  if (prefs.voiceReadback) speak(text);
+}
+
+// --- Status and errors ------------------------------------------------------------------------
 function report(message) {
   status.textContent = message;
+  if (!message) status.removeAttribute("title");
 }
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : "작업을 완료하지 못했습니다.";
-}
-
-function reportError(error) {
+function reportError(error, stage) {
+  const { title, hint, detail } = friendlyError(error);
+  report(`${title} ${hint}`.trim());
+  const note = detail ?? (typeof stage === "string" ? stage : "");
+  if (note) status.setAttribute("title", note);
   if (error?.code === "auth_expired") {
     void clearSavedSession();
     showLoggedOutState();
-    report("Langboard 로그인이 만료됐습니다. 다시 로그인하면 작업 내용을 이어갈 수 있습니다.");
-    return;
   }
-  report(errorMessage(error));
+  sayCue("error", title);
 }
 
-function readyImages() {
-  return images.filter((item) => item?.data_url && (item.status === "complete" || item.status === "partial"));
+// --- Steps and quick phrases ------------------------------------------------------------------
+const stepsUi = mountSteps(stepsEl, { steps: STEPS });
+
+function updateSteps() {
+  const current = currentStep({ items: items.length, title: titleInput.value.trim() });
+  const at = STEP_ORDER.indexOf(current);
+  stepsUi.update({ current, done: at > 0 ? STEP_ORDER.slice(0, at) : [] });
 }
 
-function isAppConnectionMode() {
-  return Boolean(credential.value.trim() && isNativeUid(resource.value));
-}
+const requestChips = mountChips(requestPhrases, {
+  phrases: QUICK_PHRASES.request,
+  onPick: (text) => {
+    detailsInput.value = detailsInput.value ? `${detailsInput.value.trimEnd()}\n${text}` : text;
+    onDraftChanged();
+  },
+});
 
+// --- Voice ------------------------------------------------------------------------------------
+const voices = createVoiceCoordinator();
+const fieldVoices = [];
+const bindFieldVoice = (buttonId, field, key) => {
+  fieldVoices.push(attachFieldVoice({ button: byId(buttonId), field, coordinator: voices, key }));
+};
+bindFieldVoice("voice-title", titleInput, "title");
+bindFieldVoice("voice-details", detailsInput, "details");
+bindFieldVoice("voice-followup", followupText, "followup");
+const tabVoice = createTabVoiceRelay({ coordinator: voices, sendToTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message) });
+
+// --- Recent cards -----------------------------------------------------------------------------
+const recent = createRecentCards({ section: recentSection, list: recentList });
+
+// --- Workspace snapshot -----------------------------------------------------------------------
+const workspace = createWorkspace({
+  snapshot: () => ({
+    items,
+    draft: { title: titleInput.value, details: detailsInput.value, board: board.value, column: column.value, priority: priority.value },
+  }),
+  applySaved: applySavedWorkspace,
+});
+
+// --- Recording --------------------------------------------------------------------------------
+const recordingPanel = createRecorder({
+  button: recordButton,
+  progress: recordProgress,
+  preview: recordingPreview,
+  remove: recordRemove,
+  broadcast: broadcastToTabs,
+  getPrefs: () => prefs,
+  report,
+  onChange: () => updateAll(),
+});
+
+// --- Shared update ----------------------------------------------------------------------------
 function updateSubmit() {
   const hasBoard = isNativeUid(board.value);
   const hasTitle = Boolean(titleInput.value.trim());
-  const attachCount = readyImages().length + (recording?.blob ? 1 : 0);
-  submit.disabled = submitting || !session || !hasBoard || !hasTitle;
-  submit.textContent = submitting
-    ? "등록하는 중..."
-    : attachCount > 0
-      ? `Langboard 카드 만들기 (첨부 ${attachCount}개)`
-      : "Langboard 카드 만들기";
-  const captureBlocked = submitting || !session || !hasBoard;
-  pick.disabled = captureBlocked;
-  quickCapture.disabled = captureBlocked;
-  clearCapture.hidden = !selection && images.length === 0 && !recording;
+  const blocked = submitting || !session;
+  submit.disabled = blocked || !hasBoard || !hasTitle;
+  submit.textContent = submitting ? "보내는 중..." : "보내기";
+  pick.disabled = blocked;
+  quickCapture.disabled = blocked;
+  recordButton.disabled = blocked;
+  clearCapture.hidden = !items.length && !recordingPanel.hasRecording;
+  pick.textContent = picking
+    ? `다 골랐어요 (${items.length}개)`
+    : items.length ? `더 고르기 (${items.length}개)` : "고치고 싶은 곳 고르기";
+  pick.classList.toggle("btn-outline", picking);
+  pickHint.textContent = picking
+    ? "화면에서 고치고 싶은 곳을 클릭해 주세요. 다 골랐으면 이 버튼을 눌러 주세요."
+    : items.length
+      ? "담은 곳이 아래에 쌓여요. 계속 고르거나 바로 보내도 돼요."
+      : "누른 뒤 화면에서 고치고 싶은 곳을 클릭해 주세요.";
 }
 
-function resetCapture() {
-  selection = null;
-  images = [];
-  selectionOut.textContent = "";
-  selectionOut.hidden = true;
-  previews.replaceChildren();
+function updateAll() {
   updateSubmit();
+  updateSteps();
 }
 
-function recordAction(action) {
-  actions.push({ ...action, at: new Date().toISOString() });
+function onDraftChanged() {
+  updateAll();
+  workspace.schedule();
 }
 
-function setRecordingButton(active) {
-  recordButton.textContent = active ? "녹화 중지" : "녹화 시작";
-  recordButton.classList.toggle("btn-error", active);
-  recordButton.classList.toggle("btn-outline", !active);
-}
-
+// --- Session storage helpers ------------------------------------------------------------------
 async function saveSession(nextOrigin, accessToken, expiresAt) {
   if (!chrome.storage?.session) return;
   await chrome.storage.session.set({
@@ -158,12 +265,24 @@ async function saveBoardCredential(boardUid, value) {
   await chrome.storage.session.set({ [SESSION_CREDS_KEY]: map }).catch(() => {});
 }
 
+function isAppConnectionMode() {
+  return Boolean(credential.value.trim() && isNativeUid(resource.value));
+}
+
+// --- Connected / logged-out views -------------------------------------------------------------
 function showConnectedState(targetOrigin) {
   connection.hidden = true;
   connectedBar.hidden = false;
   disconnectButton.hidden = false;
   feedback.hidden = false;
+  stepsEl.hidden = false;
   connectedOrigin.textContent = targetOrigin.replace(/^https?:\/\//, "");
+  if (!tourShown) {
+    tourShown = true;
+    void shouldShowTour().then((show) => {
+      if (show) mountTour(overlayRoot, { onDone: () => void markTourSeen() });
+    });
+  }
 }
 
 function showLoggedOutState() {
@@ -171,25 +290,32 @@ function showLoggedOutState() {
   connectedBar.hidden = true;
   disconnectButton.hidden = true;
   feedback.hidden = true;
+  stepsEl.hidden = true;
+  doneEl.hidden = true;
   session = null;
+  learnedUiOrigin = "";
   clearInterval(cardPollTimer);
-  updateSubmit();
+  picking = false;
+  doneFollowup.hidden = true;
+  followupBox.hidden = true;
+  for (const tabId of pinTabs) void chrome.tabs.sendMessage(tabId, { type: "pick:stop" }).catch(() => {});
+  updateAll();
 }
 
+// --- Tabs and site mapping --------------------------------------------------------------------
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
 }
 
-async function readSiteHost() {
-  const tab = await activeTab();
+const hostOf = (url) => {
   try {
-    const url = new URL(tab?.url ?? "");
-    return /^https?:$/.test(url.protocol) ? url.hostname : "";
+    const parsed = new URL(url ?? "");
+    return /^https?:$/.test(parsed.protocol) ? parsed.hostname : "";
   } catch {
     return "";
   }
-}
+};
 
 async function readSiteBoard(host) {
   if (!host) return "";
@@ -202,7 +328,7 @@ function renderBoards(projects, favorites, selectedUid) {
   const favoriteUids = new Set(favorites.map((item) => item.uid));
   const favoriteItems = favorites.filter((item) => byUid.has(item.uid));
   const otherItems = projects.filter((item) => !favoriteUids.has(item.uid));
-  const options = [new Option("보드 선택", "")];
+  const options = [new Option("게시판 선택", "")];
   if (favoriteItems.length) {
     const group = document.createElement("optgroup");
     group.label = "즐겨찾기";
@@ -211,7 +337,7 @@ function renderBoards(projects, favorites, selectedUid) {
   }
   if (otherItems.length) {
     const group = document.createElement("optgroup");
-    group.label = "접근 가능한 모든 보드";
+    group.label = "접근 가능한 모든 게시판";
     otherItems.forEach((item) => group.append(new Option(item.title, item.uid)));
     options.push(group);
   }
@@ -224,6 +350,11 @@ async function loadColumnsForBoard(boardUid) {
   if (!session || !isNativeUid(boardUid)) return;
   try {
     const identity = await session.getBoardIdentity(boardUid);
+    // The identity's url is "{PUBLIC_UI_URL}/board/{uid}": the part before it is the real UI origin.
+    if (!learnedUiOrigin && typeof identity?.url === "string") {
+      const at = identity.url.lastIndexOf("/board/");
+      if (at > 0) learnedUiOrigin = identity.url.slice(0, at);
+    }
     const cols = Array.isArray(identity?.columns)
       ? identity.columns
       : Array.isArray(identity?.project?.columns)
@@ -237,15 +368,18 @@ async function loadColumnsForBoard(boardUid) {
       }
     }
   } catch {
-    // Keep default "leftmost" option if board identity lookup fails.
+    // Keep the default "leftmost" option if board identity lookup fails.
   }
 }
 
 async function refreshSiteMapping({ autoSelectBoard = false } = {}) {
-  siteHost = await readSiteHost();
+  const tab = await activeTab();
+  siteHost = hostOf(tab?.url);
+  pageTitle = tab?.title ?? "";
+  pageUrl = /^https?:/.test(tab?.url ?? "") ? tab.url : "";
   const remembered = await readSiteBoard(siteHost);
   siteBadge.textContent = siteHost || "웹 페이지 없음";
-  siteMap.textContent = siteHost ? `${siteHost}에 선택한 보드 기억` : "HTTP(S) 페이지에서 사이트별 보드 기억";
+  siteMap.textContent = siteHost ? `${siteHost}에서 선택한 게시판 기억` : "웹 페이지에서 사이트별 게시판 기억";
   if (autoSelectBoard && remembered && Array.from(board.options).some((opt) => opt.value === remembered) && board.value !== remembered) {
     board.value = remembered;
     await onBoardChanged();
@@ -255,104 +389,43 @@ async function refreshSiteMapping({ autoSelectBoard = false } = {}) {
 }
 
 async function onBoardChanged() {
-  resource.replaceChildren(new Option("승인된 사이트 미사용 (일반 카드)", ""));
+  resource.replaceChildren(new Option("승인된 사이트 미사용 (일반 문의)", ""));
   resource.disabled = true;
   credential.value = await loadBoardCredential(board.value);
   const remembered = await readSiteBoard(siteHost);
   rememberSite.checked = Boolean(remembered && remembered === board.value);
   void loadColumnsForBoard(board.value);
-  updateSubmit();
+  onDraftChanged();
 }
 
-async function renderRecentCards() {
-  const stored = await chrome.storage.local.get(STORAGE_RECENT_CARDS);
-  const list = Array.isArray(stored[STORAGE_RECENT_CARDS]) ? stored[STORAGE_RECENT_CARDS] : [];
-  if (!list.length) {
-    recentSection.hidden = true;
-    return;
-  }
-  recentSection.hidden = false;
-  recentList.replaceChildren(...list.slice(0, 5).map((item) => {
-    const li = document.createElement("li");
-    li.className = "flex items-center justify-between gap-2 rounded-md border border-base-300/70 px-2.5 py-1.5";
-    const span = document.createElement("span");
-    span.className = "truncate";
-    span.textContent = item.title || item.cardUid;
-    const link = document.createElement("a");
-    link.className = "link link-primary shrink-0";
-    link.href = item.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "열기 ↗";
-    li.append(span, link);
-    return li;
-  }));
+const linkFor = (boardUid, cardUid) => cardUrl({ apiOrigin: origin, uiOrigin: learnedUiOrigin || serverExtra.ui, board: boardUid, card: cardUid });
+
+// --- Connection form --------------------------------------------------------------------------
+async function refreshServerList() {
+  savedServers = await listServers();
+  renderServerList(serverList, savedServers, origin);
+  serverListWrap.hidden = savedServers.length === 0;
 }
 
-async function pushRecentCard(entry) {
-  const stored = await chrome.storage.local.get(STORAGE_RECENT_CARDS);
-  const prev = Array.isArray(stored[STORAGE_RECENT_CARDS]) ? stored[STORAGE_RECENT_CARDS] : [];
-  const next = [entry, ...prev.filter((item) => item.cardUid !== entry.cardUid)].slice(0, 5);
-  await chrome.storage.local.set({ [STORAGE_RECENT_CARDS]: next });
-  await renderRecentCards();
-}
+serverList.addEventListener("change", () => {
+  if (!serverList.value) return;
+  server.value = serverList.value;
+  const entry = savedServers.find((item) => item.origin === serverList.value);
+  if (entry) serverExtra = { ui: entry.ui, help: entry.help, at: entry.at };
+});
 
-async function pollCardState() {
-  if (!session || !polledCard || !isNativeUid(polledCard.board)) return;
-  try {
-    const page = await session.listProjectCards(polledCard.board, { limit: 50, includeClosed: true });
-    const items = Array.isArray(page?.items) ? page.items : Array.isArray(page?.cards) ? page.cards : [];
-    const card = items.find((item) => item.card_uid === polledCard.card || item.uid === polledCard.card);
-    if (!card) return;
-    const columnName = String(card.project_column_name || card.column_name || "");
-    const closed = Boolean(card.archived_at || card.closed_at || card.workflow_stage === "closed" || /closed|닫힘|완료/i.test(columnName));
-    const colLabel = columnName || (closed ? "닫힌 목록" : "현재 보드");
-    cardState.textContent = closed ? `상태: 완료/닫힘 · ${colLabel}` : `현재 위치: ${colLabel}`;
-  } catch {
-    cardState.textContent = "카드 상태를 확인하지 못했습니다.";
-  }
-}
+verifyButton.addEventListener("click", async () => {
+  verifyButton.disabled = true;
+  verifyResult.textContent = "주소를 확인하는 중...";
+  const outcome = await checkAddress(server.value);
+  verifyResult.textContent = outcome.text;
+  verifyButton.disabled = false;
+});
 
-function startCardPolling(boardUid, cardUid, titleText) {
-  clearInterval(cardPollTimer);
-  polledCard = { board: boardUid, card: cardUid };
-  const uiOrigin = deriveUiOrigin(origin);
-  createdTitle.textContent = titleText || `카드 ${cardUid}`;
-  createdLink.href = `${uiOrigin}/board/${boardUid}/${cardUid}`;
-  createdBanner.hidden = false;
-  cardState.textContent = "카드 위치 확인 중...";
-  void pollCardState();
-  cardPollTimer = setInterval(() => { void pollCardState(); }, 30000);
-}
-
-function renderCaptures() {
-  const titles = { viewport: "현재 화면", full_page: "페이지 전체" };
-  const statusBadges = {
-    complete: { label: "완료", cls: "badge-success" },
-    partial: { label: "일부", cls: "badge-warning" },
-    failed: { label: "건너뜀", cls: "badge-ghost" },
-  };
-  previews.replaceChildren(...images.map((capture) => {
-    const figure = document.createElement("figure");
-    figure.className = "preview-card";
-    const caption = document.createElement("figcaption");
-    const nameSpan = document.createElement("span");
-    nameSpan.textContent = titles[capture.kind] ?? capture.kind;
-    const badge = document.createElement("span");
-    const info = statusBadges[capture.status] ?? statusBadges.failed;
-    badge.className = `badge badge-xs ${info.cls}`;
-    badge.textContent = info.label;
-    caption.append(nameSpan, badge);
-    figure.append(caption);
-    if (capture.data_url) {
-      const image = document.createElement("img");
-      image.src = capture.data_url;
-      image.alt = titles[capture.kind] ?? capture.kind;
-      figure.append(image);
-    }
-    return figure;
-  }));
-}
+server.addEventListener("input", () => {
+  const normalized = normalizeApiAddress(server.value);
+  if (normalized !== server.value) server.value = normalized;
+});
 
 async function finishConnect(nextSession, target, { restored = false } = {}) {
   const [projects, favoritesResult] = await Promise.all([
@@ -360,34 +433,44 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
     nextSession.listFavoriteBoards().catch(() => []),
   ]);
   if (draft && !projects.some((item) => item.uid === draft.board)) {
-    throw new Error("현재 계정은 이 초안의 보드에 접근할 수 없습니다.");
+    throw new Error("이 문의를 이어서 보내려면 같은 게시판을 볼 수 있는 계정이 필요해요.");
   }
   await session?.close().catch(() => {});
   session = nextSession;
   origin = target;
-  await chrome.storage.local.set({ [STORAGE_API_ORIGIN]: target });
+  learnedUiOrigin = "";
+  // The registry keeps ui/help beside the origin; the active key stays a bare origin string.
+  await rememberServer({ origin: target }).catch(() => {});
+  await setActiveServer({ origin: target }).catch(() => {});
+  await chrome.storage.local.set({ [STORAGE_API_ORIGIN]: target }).catch(() => {});
+  serverExtra = await getActiveServerExtra();
   await saveSession(target, nextSession.accessToken, nextSession.expiresAt);
   const remembered = await refreshSiteMapping();
-  renderBoards(projects, favoritesResult, draft?.board ?? remembered);
+  renderBoards(projects, favoritesResult, draft?.board || workspaceBoard || remembered);
   showConnectedState(target);
   await onBoardChanged();
-  await renderRecentCards();
+  await recent.render();
+  await refreshServerList();
   if (!projects.length) {
-    report("접근 가능한 보드가 없습니다.");
+    report("보낼 수 있는 게시판이 없어요. 관리자에게 확인해 주세요.");
   } else if (restored) {
-    report(`세션 복원 완료 · 보드 ${projects.length}개`);
+    report("로그인을 되찾았어요. 하던 작업을 이어갈 수 있어요.");
   } else {
-    report(`로그인 완료 · 즐겨찾기 ${favoritesResult.length}개, 전체 보드 ${projects.length}개`);
+    report("로그인했어요! 고치고 싶은 곳을 골라 주세요.");
   }
+  updateAll();
+  await consumeAutostart();
 }
 
 async function restoreStartupState() {
+  serverExtra = await getActiveServerExtra();
+  await refreshServerList();
   const stored = await chrome.storage.local.get(STORAGE_API_ORIGIN);
   const rememberedOrigin = stored[STORAGE_API_ORIGIN];
   if (typeof rememberedOrigin === "string" && rememberedOrigin) {
     server.value = normalizeApiAddress(rememberedOrigin);
   }
-  await renderRecentCards();
+  await recent.render();
   if (!chrome.storage?.session) return;
   const cached = (await chrome.storage.session.get(SESSION_AUTH_KEY).catch(() => ({})))[SESSION_AUTH_KEY];
   if (!cached?.origin || !cached?.accessToken) return;
@@ -397,7 +480,7 @@ async function restoreStartupState() {
   }
   const hasPerm = await chrome.permissions.contains({ origins: [cached.origin + "/*"] }).catch(() => false);
   if (!hasPerm) return;
-  report("이전 Langboard 세션 복원 중...");
+  report("이전 로그인을 되찾는 중...");
   try {
     const nextSession = await reconnectSdk(cached.origin, cached.accessToken, cached.expiresAt);
     await finishConnect(nextSession, cached.origin, { restored: true });
@@ -408,16 +491,6 @@ async function restoreStartupState() {
   }
 }
 
-for (const field of [board, resource, credential, titleInput]) {
-  field.addEventListener("input", updateSubmit);
-  field.addEventListener("change", updateSubmit);
-}
-
-server.addEventListener("input", () => {
-  const normalized = normalizeApiAddress(server.value);
-  if (normalized !== server.value) server.value = normalized;
-});
-
 connection.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submitting) return;
@@ -425,11 +498,11 @@ connection.addEventListener("submit", async (event) => {
   submit.disabled = true;
   try {
     const target = apiOrigin(server.value);
-    if (draft && target !== origin) throw new Error("이 카드를 끝내려면 같은 Langboard API로 로그인하세요.");
+    if (draft && target !== origin) throw new Error("이 문의를 이어서 보내려면 같은 LangBoard 주소로 로그인해 주세요.");
     if (!(await chrome.permissions.request({ origins: [target + "/*"] }))) {
-      throw new Error("Langboard 호스트 권한이 거부됐습니다.");
+      throw new Error("LangBoard 접근 허가가 거부됐습니다.");
     }
-    report("Langboard에 로그인하는 중...");
+    report("LangBoard에 로그인하는 중...");
     const nextSession = await connectSdk(target);
     try {
       await finishConnect(nextSession, target);
@@ -438,10 +511,10 @@ connection.addEventListener("submit", async (event) => {
       throw error;
     }
   } catch (error) {
-    reportError(error);
+    reportError(error, "login");
   } finally {
     signIn.disabled = false;
-    updateSubmit();
+    updateAll();
   }
 });
 
@@ -449,15 +522,22 @@ disconnectButton.addEventListener("click", async () => {
   await session?.close().catch(() => {});
   await clearSavedSession();
   draft = null;
-  resetCapture();
+  lastReport = null;
+  workspaceBoard = "";
+  stopPicking();
+  clearPayload();
+  recordingPanel.reset();
+  voices.stopAll();
+  tabVoice.stopAll();
+  workspace.clear();
   showLoggedOutState();
-  report("로그아웃했습니다.");
+  report("로그아웃했어요.");
 });
 
 loadResources.addEventListener("click", async () => {
-  if (!session) return report("먼저 Langboard에 로그인하세요.");
-  if (!isNativeUid(board.value)) return report("카드를 만들 Langboard 보드를 선택하세요.");
-  if (!credential.value.trim()) return report("Tweezer 연결 자격 증명을 입력하세요.");
+  if (!session) return report("먼저 LangBoard에 로그인해 주세요.");
+  if (!isNativeUid(board.value)) return report("문의를 보낼 게시판을 먼저 골라 주세요.");
+  if (!credential.value.trim()) return report("Tweezer 연결 자격 증명을 입력해 주세요.");
   loadResources.disabled = true;
   resource.disabled = true;
   try {
@@ -476,12 +556,12 @@ loadResources.addEventListener("click", async () => {
       if (matched) resource.value = matched.resource_uid;
     }
     await saveBoardCredential(board.value, credential.value.trim());
-    report(sites.length ? `승인된 사이트 ${sites.length}개를 불러왔습니다.` : "이 연결에서 사용할 수 있는 승인된 사이트가 없습니다.");
+    report(sites.length ? `승인된 사이트 ${sites.length}개를 불러왔어요.` : "이 연결에서 쓸 수 있는 승인된 사이트가 없어요.");
   } catch (error) {
-    reportError(error);
+    reportError(error, "resources");
   } finally {
     loadResources.disabled = false;
-    updateSubmit();
+    updateAll();
   }
 });
 
@@ -492,213 +572,500 @@ board.addEventListener("change", () => {
 rememberSite.addEventListener("change", async () => {
   if (!siteHost) {
     rememberSite.checked = false;
-    return report("사이트를 기억하려면 HTTP(S) 페이지를 여세요.");
+    return report("사이트를 기억하려면 웹 페이지를 열어 주세요.");
   }
   const stored = await chrome.storage.local.get(STORAGE_SITE_BOARDS);
   const mappings = { ...(stored[STORAGE_SITE_BOARDS] ?? {}) };
   if (rememberSite.checked && isNativeUid(board.value)) {
     mappings[siteHost] = board.value;
     await chrome.storage.local.set({ [STORAGE_SITE_BOARDS]: mappings });
-    return report(`${siteHost}에 선택한 보드를 기억했습니다.`);
+    return report(`${siteHost}에서 이 게시판을 기억했어요.`);
   }
   delete mappings[siteHost];
   await chrome.storage.local.set({ [STORAGE_SITE_BOARDS]: mappings });
-  report(`${siteHost}의 보드 기억을 지웠습니다.`);
+  report(`${siteHost}의 게시판 기억을 지웠어요.`);
 });
 
-async function runCaptureForTab(tab, nextSelection) {
-  report(optFullpage.checked ? "현재 화면과 전체 페이지를 캡처하는 중..." : "현재 화면을 캡처하는 중...");
-  try {
-    const captures = await capturePage(
-      tab,
-      nextSelection,
-      async () => (await chrome.tabs.get(tab.id)).url === tab.url,
-      { annotate: optAnnotate.checked, fullPage: optFullpage.checked },
-    );
-    images = captures;
-    renderCaptures();
-    const vpOk = images.some((item) => item.kind === "viewport" && item.status === "complete");
-    const fpItem = images.find((item) => item.kind === "full_page");
-    if (!vpOk) {
-      report("화면 캡처에 실패했습니다. 페이지를 새로고침한 뒤 다시 시도하세요.");
-    } else if (fpItem && fpItem.status !== "complete") {
-      report("현재 화면 캡처 완료 (전체 페이지는 스크롤 구조상 일부만 캡처됐습니다). 바로 등록할 수 있습니다.");
-    } else {
-      report("캡처 완료! 내용을 확인한 뒤 카드를 등록하세요.");
-    }
-  } catch (error) {
-    report(errorMessage(error));
-  } finally {
-    updateSubmit();
+// --- Workspace restore ------------------------------------------------------------------------
+function applySavedWorkspace(saved) {
+  items = saved.items;
+  if (saved.draft.title) {
+    titleInput.value = saved.draft.title;
+    titleAuto = false;
+    titleHint.hidden = true;
   }
+  if (saved.draft.details) detailsInput.value = saved.draft.details;
+  if (saved.draft.board && isNativeUid(saved.draft.board)) workspaceBoard = saved.draft.board;
+  // Board options only exist once logged in; prefer the restored board when they do.
+  if (isNativeUid(saved.draft.board) && Array.from(board.options).some((opt) => opt.value === saved.draft.board)) {
+    board.value = saved.draft.board;
+    void onBoardChanged();
+  }
+  if (saved.draft.column && Array.from(column.options).some((opt) => opt.value === saved.draft.column)) column.value = saved.draft.column;
+  if (saved.draft.priority) priority.value = saved.draft.priority;
+  renderPayload();
 }
 
-pick.addEventListener("click", async () => {
-  pick.disabled = true;
-  quickCapture.disabled = true;
-  resetCapture();
-  try {
-    const tab = await activeTab();
-    if (!tab?.id || !/^https?:/.test(tab.url ?? "")) throw new Error("요소를 선택하려면 웹 페이지를 여세요.");
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
-    pendingTab = tab;
-    await chrome.tabs.sendMessage(tab.id, { type: "picker:select" });
-    report("페이지에서 요소를 클릭하세요. (Esc 취소)");
-  } catch (error) {
-    pendingTab = null;
-    report(errorMessage(error));
-    updateSubmit();
-  }
+async function restoreWorkspace() {
+  const restored = await workspace.restore();
+  if (restored) report("하던 작업을 이어왔어요.");
+  return restored;
+}
+
+// --- Payload list -----------------------------------------------------------------------------
+const findItem = (id) => items.find((item) => item.id === id);
+
+const itemLabel = (item) => {
+  const { selection } = item;
+  if (selection.tag === "page") return "현재 화면";
+  const preview = selection.text ? ` "${selection.text.slice(0, 48)}"` : "";
+  return `${selection.selector || `<${selection.tag}>`}${preview}`;
+};
+
+function payloadRow(item, index) {
+  const li = document.createElement("li");
+  li.className = "payload-item";
+  li.dataset.id = item.id;
+  const thumb = document.createElement("button");
+  thumb.type = "button";
+  thumb.className = "payload-thumb";
+  thumb.dataset.act = "edit";
+  thumb.title = "그림 고치기: 도형 · 글자 · 자르기";
+  const image = document.createElement("img");
+  image.src = item.image.data_url;
+  image.alt = "";
+  const number = document.createElement("span");
+  number.className = "payload-index";
+  number.textContent = String(index + 1);
+  thumb.append(image, number);
+  const body = document.createElement("div");
+  body.className = "min-w-0 flex-1 space-y-1";
+  const label = document.createElement("div");
+  label.className = "payload-label";
+  label.textContent = itemLabel(item);
+  const comment = document.createElement("button");
+  comment.type = "button";
+  comment.className = "payload-comment";
+  comment.dataset.act = "comment";
+  comment.textContent = item.comment || "설명 추가…";
+  comment.classList.toggle("is-placeholder", !item.comment);
+  body.append(label, comment);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "btn btn-ghost btn-xs btn-square payload-remove";
+  remove.dataset.act = "remove";
+  remove.title = "목록에서 빼기";
+  remove.textContent = "✕";
+  li.append(thumb, body, remove);
+  return li;
+}
+
+function renderPayload() {
+  payloadCount.textContent = String(items.length);
+  payloadEmpty.hidden = items.length > 0;
+  payload.replaceChildren(...items.map(payloadRow));
+  onDraftChanged();
+}
+
+// Pages keep numbered pins for the items; they follow every list change.
+const tellPins = (message) => {
+  for (const tabId of pinTabs) void chrome.tabs.sendMessage(tabId, message).catch(() => {});
+};
+
+function removeItem(id) {
+  items = items.filter((item) => item.id !== id);
+  renderPayload();
+  tellPins({ type: "payload:renumber", ids: items.map((item) => item.id) });
+}
+
+function clearPayload() {
+  items = [];
+  renderPayload();
+  tellPins({ type: "payload:clear" });
+}
+
+// The first non-empty comment seeds the suggested title.
+const firstComment = () => items.find((item) => item.comment?.trim())?.comment.trim() ?? "";
+
+function maybeAutoTitle() {
+  if (!titleAuto && titleInput.value.trim()) return;
+  titleInput.value = suggestTitle({ pageTitle, host: siteHost, firstComment: firstComment() });
+  titleAuto = true;
+  titleHint.hidden = false;
+}
+
+titleInput.addEventListener("input", () => {
+  // Any manual edit owns the title from now on.
+  titleAuto = false;
+  titleHint.hidden = true;
 });
 
-quickCapture.addEventListener("click", async () => {
-  pick.disabled = true;
-  quickCapture.disabled = true;
-  resetCapture();
-  try {
-    const tab = await activeTab();
-    if (!tab?.id || !/^https?:/.test(tab.url ?? "")) throw new Error("화면을 캡처하려면 웹 페이지를 여세요.");
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
-    selection = {
-      tag: "page",
-      url: tab.url,
-      page: new URL(tab.url).origin + new URL(tab.url).pathname,
-      page_title: (tab.title || "").slice(0, 120),
-    };
-    if (!titleInput.value.trim() && tab.title) {
-      titleInput.value = `[${new URL(tab.url).hostname}] ${tab.title.slice(0, 60)}`;
+function editComment(li, item) {
+  const wrap = document.createElement("div");
+  wrap.className = "payload-comment-wrap";
+  const row = document.createElement("div");
+  row.className = "flex items-start gap-1.5";
+  const field = document.createElement("textarea");
+  field.className = "textarea textarea-sm payload-comment-edit";
+  field.rows = 2;
+  field.value = item.comment;
+  const mic = document.createElement("button");
+  mic.type = "button";
+  mic.className = "voice-btn shrink-0";
+  mic.setAttribute("aria-label", "말로 쓰기");
+  mic.setAttribute("aria-pressed", "false");
+  // Static markup constant, never user text.
+  mic.innerHTML = MIC_ICON;
+  const hint = document.createElement("p");
+  hint.className = "voice-hint";
+  hint.setAttribute("aria-live", "polite");
+  hint.textContent = "마이크를 누르면 말로 쓸 수 있어요";
+  row.append(field, mic);
+  wrap.append(row, hint);
+  const saveMic = attachFieldVoice({ button: mic, field, coordinator: voices, key: "comment" });
+  const settle = () => {
+    saveMic.detach();
+    item.comment = field.value.trim();
+    renderPayload();
+  };
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      settle();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      saveMic.detach();
+      renderPayload();
     }
-    selectionOut.textContent = `페이지: ${selection.page}`;
-    selectionOut.hidden = false;
-    await runCaptureForTab(tab, selection);
-  } catch (error) {
-    report(errorMessage(error));
-    updateSubmit();
+  });
+  field.addEventListener("blur", () => {
+    if (!field.isConnected) return;
+    settle();
+  });
+  // Pressing the mic must not blur (and close) the editor.
+  wrap.addEventListener("pointerdown", (event) => {
+    if (event.target !== field) event.preventDefault();
+  });
+  li.querySelector('[data-act="comment"]').replaceWith(wrap);
+  field.focus();
+}
+
+async function editItem(item) {
+  let config;
+  if (item.sourceDropped || !item.source?.data_url) {
+    // The full screenshot was dropped to fit the quota: draw on the item's own image,
+    // whose whole area is the crop. Old shape coordinates no longer apply.
+    try {
+      const bitmap = await createImageBitmap(await (await fetch(item.image.data_url)).blob());
+      const size = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      config = {
+        source: { data_url: item.image.data_url, ...size, viewport: { ...size } },
+        crop: { x: 0, y: 0, ...size },
+        highlight: null,
+        shapes: [],
+      };
+    } catch {
+      report("그림을 열지 못했어요. 다시 시도해 주세요.");
+      return;
+    }
+  } else {
+    config = { source: item.source, crop: item.crop, highlight: item.highlight, shapes: item.shapes };
   }
+  editor.hidden = false;
+  openEditor(editor, {
+    source: config.source,
+    crop: config.crop,
+    highlight: config.highlight,
+    shapes: config.shapes,
+    scale: config.source.viewport ? config.source.width / config.source.viewport.width : 1,
+    label: `${items.indexOf(item) + 1}. ${itemLabel(item)}`,
+    onSave: async ({ crop, shapes, data_url }) => {
+      item.crop = crop;
+      item.shapes = shapes;
+      item.image = { data_url };
+      if (config.source !== item.source) {
+        // The item now owns its edited image as the re-crop reference.
+        item.source = config.source;
+        item.sourceDropped = false;
+        item.highlight = null;
+      }
+    },
+    onClose: () => {
+      editor.hidden = true;
+      renderPayload();
+    },
+  });
+}
+
+payload.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-act]");
+  const item = findItem(target?.closest("[data-id]")?.dataset.id);
+  if (!item) return;
+  if (target.dataset.act === "remove") removeItem(item.id);
+  else if (target.dataset.act === "edit") void editItem(item);
+  else if (target.dataset.act === "comment") editComment(target.closest("[data-id]"), item);
 });
 
 clearCapture.addEventListener("click", () => {
-  resetCapture();
-  recording = null;
-  recordingPreview.hidden = true;
-  recordingPreview.removeAttribute("src");
-  actions = [];
-  report("캡처를 초기화했습니다.");
-  updateSubmit();
+  clearPayload();
+  recordingPanel.reset();
+  workspace.clear();
+  report("담은 내용을 비웠어요.");
 });
 
-async function startRecording() {
-  if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("이 Chrome 버전은 화면 녹화를 지원하지 않습니다.");
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-  recordingChunks = [];
-  actions = [];
-  mediaRecorder = new MediaRecorder(stream, { mimeType: "video/webm" });
-  mediaRecorder.ondataavailable = (event) => { if (event.data.size) recordingChunks.push(event.data); };
-  mediaRecorder.onstop = () => {
-    const blob = new Blob(recordingChunks, { type: "video/webm" });
-    recording = { blob, bytes: blob.size, duration_ms: Date.now() - recording.started_at_ms };
-    recordingPreview.src = URL.createObjectURL(blob);
-    recordingPreview.hidden = false;
-    recordAction({ type: "recording_stopped", bytes: blob.size });
-    stream.getTracks().forEach((track) => track.stop());
-    setRecordingButton(false);
-    updateSubmit();
-  };
-  recording = { started_at_ms: Date.now() };
-  mediaRecorder.start(250);
-  recordAction({ type: "recording_started" });
+// --- Picking ----------------------------------------------------------------------------------
+// A pick is screenshotted before the page shows its comment box, so the image is clean.
+async function captureSource(tab, viewport) {
+  const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+  if (active?.id !== tab.id) throw new Error("tab_inactive");
+  if ((await chrome.tabs.get(tab.id)).url !== tab.url) throw new Error("page_changed");
+  return decodeCapture(await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 92 }), viewport);
+}
+
+async function addItem(tab, selection, id = crypto.randomUUID()) {
+  const source = await captureSource(tab, selection.viewport);
+  const whole = { x: 0, y: 0, width: source.width, height: source.height };
+  const crop = selection.viewport_rect ? elementCrop(selection, source) : whole;
+  const highlight = selection.viewport_rect ? elementHighlight(selection, source) : null;
+  items.push({ id, selection, comment: "", source, crop, highlight, shapes: [], image: { data_url: await cropImage(source, crop, highlight) } });
+  pageTitle = selection.page_title || tab.title || pageTitle;
+  renderPayload();
+  maybeAutoTitle();
+  report("담았어요. 계속 고르거나 아래에서 보내 주세요.");
+  sayCue("pick", "담았어요");
+  return items.length;
+}
+
+async function armTab(tab) {
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+  await chrome.tabs.sendMessage(tab.id, { type: "pick:start", phrases: [...QUICK_PHRASES.element] });
+  pinTabs.add(tab.id);
+}
+
+async function armActiveTab() {
   const tab = await activeTab();
-  if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: "recording:on" }).catch(() => {});
-  setRecordingButton(true);
+  if (tab?.id && /^https?:/.test(tab.url ?? "")) await armTab(tab);
 }
 
-function stopRecording() {
-  if (mediaRecorder?.state === "recording") {
-    recordAction({ type: "recording_stop_requested" });
-    mediaRecorder.stop();
+async function startPicking() {
+  doneEl.hidden = true; // a new round replaces the last success card
+  const tab = await activeTab();
+  if (!tab?.id || !/^https?:/.test(tab.url ?? "")) {
+    report("웹 페이지를 열면 다시 고를 수 있어요.");
+    updateAll();
+    return;
   }
-}
-
-recordButton.addEventListener("click", async () => {
+  picking = true;
   try {
-    if (mediaRecorder?.state === "recording") stopRecording();
-    else await startRecording();
+    await armTab(tab);
+    report("고치고 싶은 곳을 클릭해 주세요. 클릭하면 설명 상자가 떠요.");
   } catch (error) {
-    report(errorMessage(error));
-    setRecordingButton(false);
+    // Keep picking on: returning to a readable tab re-arms it automatically.
+    reportError(error, "pick");
+  }
+  updateAll();
+}
+
+function stopPicking() {
+  if (!picking) return;
+  picking = false;
+  for (const tabId of pinTabs) void chrome.tabs.sendMessage(tabId, { type: "pick:stop" }).catch(() => {});
+}
+
+pick.addEventListener("click", async () => {
+  if (picking) {
+    stopPicking();
+    updateAll();
+    report(items.length ? `${items.length}개를 담았어요. 아래에서 보내 주세요.` : "");
+    return;
+  }
+  await startPicking();
+});
+
+quickCapture.addEventListener("click", async () => {
+  const tab = await activeTab();
+  if (!tab?.id || !/^https?:/.test(tab.url ?? "")) {
+    report("지금 화면을 담으려면 웹 페이지를 열어 주세요.");
+    return;
+  }
+  try {
+    const page = new URL(tab.url);
+    await addItem(tab, { tag: "page", url: tab.url, page: page.origin + page.pathname, page_title: (tab.title || "").slice(0, 120) });
+  } catch (error) {
+    reportError(error, "capture");
   }
 });
 
-chrome.runtime.onMessage.addListener((message, sender) => {
-  if (sender.frameId !== 0) return;
+// --- Page messages ----------------------------------------------------------------------------
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
+  const tabId = sender.tab?.id;
   if (message.type === "recording:action") {
-    recordAction(message.action);
+    recordingPanel.noteAction(message.action);
     return;
   }
-  if (sender.tab?.id !== pendingTab?.id || !pendingTab) return;
-  if (message.type === "picker:cancelled" || message.type === "page:clear") {
-    pendingTab = null;
-    updateSubmit();
-    report("요소 선택을 취소했습니다.");
+  if (message.type === "voice:start") {
+    void tabVoice.start(tabId, message.id);
     return;
   }
-  if (message.type !== "selection") return;
-  const tab = pendingTab;
-  pendingTab = null;
-  selection = message.selection;
-  recordAction({ type: "element_selected", tag: selection.tag, name: selection.selector, page: selection.page });
-  const label = selection.selector || `<${selection.tag}>`;
-  selectionOut.textContent = `선택: ${label}${selection.text ? ` · "${selection.text.slice(0, 40)}"` : ""}`;
-  selectionOut.hidden = false;
-  if (!titleInput.value.trim()) {
-    const hint = selection.text ? selection.text.slice(0, 40) : selection.tag;
-    const host = siteHost ? `[${siteHost}] ` : "";
-    titleInput.value = `${host}${hint} 개선 요청`.slice(0, 200);
+  if (message.type === "voice:stop") {
+    tabVoice.stop(tabId, message.id);
+    return;
   }
-  void runCaptureForTab(tab, selection);
+  if (message.type === "payload:pick") {
+    if (!picking || !pinTabs.has(tabId)) {
+      reply({ ok: false });
+      return;
+    }
+    const tab = { id: tabId, windowId: sender.tab.windowId, url: sender.tab.url, title: sender.tab.title };
+    void addItem(tab, message.selection, message.id).then(
+      (index) => reply({ ok: true, index }),
+      (error) => { reportError(error, "pick"); reply({ ok: false }); },
+    );
+    return true;
+  }
+  if (message.type === "payload:comment") {
+    const item = findItem(message.id);
+    if (item) {
+      item.comment = String(message.comment ?? "").trim();
+      renderPayload();
+      maybeAutoTitle();
+    }
+  } else if (message.type === "payload:cancel") {
+    removeItem(message.id);
+    report(items.length ? `${items.length}개를 담았어요. 계속 고르거나 아래에서 보내 주세요.` : "담은 곳을 뺐어요.");
+  } else if (message.type === "pick:stopped") {
+    picking = false;
+    updateAll();
+    report(items.length ? `${items.length}개를 담았어요. 아래에서 보내 주세요.` : "고르기를 끝냈어요.");
+  } else if (message.type === "page:clear") {
+    pinTabs.delete(tabId);
+  }
 });
+
+async function onActiveTabChanged() {
+  await refreshSiteMapping({ autoSelectBoard: items.length === 0 });
+  // Picking continues across tabs so one card can collect elements from several pages.
+  if (picking) await armActiveTab().catch(() => {});
+}
 
 chrome.tabs.onActivated.addListener(() => {
-  if (session && !submitting) void refreshSiteMapping({ autoSelectBoard: true });
+  if (session && !submitting) void onActiveTabChanged();
 });
 
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
-  if (session && !submitting && tab.active && changeInfo.status === "complete") {
-    void refreshSiteMapping({ autoSelectBoard: true });
-  }
+  if (session && !submitting && tab.active && changeInfo.status === "complete") void onActiveTabChanged();
 });
 
-feedback.addEventListener("submit", async (event) => {
+// --- Recording wiring -------------------------------------------------------------------------
+async function broadcastToTabs(message) {
+  const targets = new Set(pinTabs);
+  try {
+    const tab = await activeTab();
+    if (tab?.id) targets.add(tab.id);
+  } catch { /* pinned tabs only */ }
+  for (const tabId of targets) void chrome.tabs.sendMessage(tabId, message).catch(() => {});
+}
+
+recordButton.addEventListener("click", () => {
+  recordingPanel.toggle().catch((error) => reportError(error, "record"));
+});
+
+recordRemove.addEventListener("click", () => {
+  recordingPanel.reset();
+  report("영상을 지웠어요.");
+});
+
+// --- Submission -------------------------------------------------------------------------------
+async function uploadVerified(file) {
+  const exists = async () => (await session.listAttachments(draft.board, draft.card))
+    .find((item) => item.name === file.filename || item.filename === file.filename);
+  if (await exists()) return;
+  if (uncertainUploads.has(file.filename)) throw new Error(`${file.label} 확인 중 오류가 생겼어요.`);
+  report(`${file.label} 올리는 중...`);
+  uncertainUploads.add(file.filename);
+  try {
+    await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
+  } catch (error) {
+    if (!(await exists())) throw error;
+  }
+  if (!(await exists())) throw new Error("문의에서 자료를 확인하지 못했어요.");
+}
+
+// The optional overview is one scrolling capture of the current page, taken when the card is sent.
+async function captureOverview() {
+  const tab = await activeTab();
+  if (!tab?.id || !/^https?:/.test(tab.url ?? "")) return [];
+  return capturePage(tab, null, async () => (await chrome.tabs.get(tab.id)).url === tab.url, { annotate: false, fullPage: true });
+}
+
+let confirmOpen = false;
+
+function askBeforeSend() {
+  if (confirmOpen) return;
+  confirmOpen = true;
+  const recording = recordingPanel.recording;
+  const summary = confirmSummary({
+    items,
+    files: previewFiles({ items, recording }),
+    overview: optOverview.checked && items.length > 0,
+    recording,
+    flowLog: recordingPanel.flowLog,
+    pageTitle,
+    pageUrl,
+  });
+  openConfirmSheet(document.body, {
+    title: titleInput.value.trim(),
+    summary,
+    thumbnails: items.map((item) => item.image.data_url),
+    notes: detailsInput.value.trim(),
+    recordingSeconds: recording ? Math.round(recording.duration_ms / 1000) : 0,
+    onConfirm: () => {
+      confirmOpen = false;
+      void runSubmit();
+    },
+    onCancel: () => {
+      confirmOpen = false;
+      report("");
+    },
+  });
+}
+
+feedback.addEventListener("submit", (event) => {
   event.preventDefault();
   if (submitting || submit.disabled || !isNativeUid(board.value) || !titleInput.value.trim()) return;
+  stopPicking();
+  if (prefs.confirmBeforeSend) askBeforeSend();
+  else void runSubmit();
+});
+
+async function runSubmit() {
+  if (submitting) return;
   submitting = true;
-  updateSubmit();
+  updateAll();
   signIn.disabled = true;
   fields.forEach((field) => { field.disabled = true; });
-
-  const markdownDescription = formatFeedbackMarkdown({
-    feedback: detailsInput.value.trim(),
-    selection,
-    actions,
-    recording: recording ? { duration_ms: recording.duration_ms, bytes: recording.bytes } : null,
-  });
-
-  const useAppMode = isAppConnectionMode();
-  draft ??= {
-    mode: useAppMode ? "app" : "direct",
-    board: board.value,
-    title: titleInput.value.trim(),
-    columnUid: column.value || "leftmost",
-    priority: priority.value || "P2",
-    externalId: crypto.randomUUID(),
-    description: markdownDescription,
-    resourceUid: useAppMode ? resource.value : null,
-    card: null,
-  };
-
   try {
+    report("문의를 만드는 중...");
+    // The draft freezes what is sent; a retry after a failure resends exactly the same card.
+    draft ??= await buildDraft({
+      items,
+      wantOverview: optOverview.checked,
+      captureOverview,
+      recording: recordingPanel.recording,
+      recordingFiles: (externalId) => recordingPanel.files(externalId),
+      board: board.value,
+      columnValue: column.value,
+      priorityValue: priority.value,
+      title: titleInput.value.trim(),
+      details: detailsInput.value.trim(),
+      actions: recordingPanel.actions,
+      appMode: isAppConnectionMode(),
+      resourceUid: resource.value,
+      report,
+    });
     if (!draft.card) {
-      report("Langboard 카드를 만드는 중...");
       if (draft.mode === "app") {
         const receipt = await session.createAppCard(credential.value.trim(), draft.board, {
           resource_uid: draft.resourceUid,
@@ -722,72 +1089,181 @@ feedback.addEventListener("submit", async (event) => {
       startCardPolling(draft.board, draft.card, draft.title);
     }
 
-    const uploadable = readyImages();
-    for (const image of uploadable) {
-      const filename = `tweezer-${draft.externalId}-${image.kind}.jpg`;
-      const exists = async () => (await session.listAttachments(draft.board, draft.card))
-        .find((item) => item.name === filename || item.filename === filename);
-      if (await exists()) continue;
-      if (uncertainUploads.has(filename)) {
-        throw new Error(`${image.kind === "viewport" ? "현재 화면" : "페이지 전체"} 첨부 확인 중 오류가 발생했습니다.`);
-      }
-      report(`${image.kind === "viewport" ? "현재 화면" : "페이지 전체"} 캡처를 첨부하는 중...`);
-      uncertainUploads.add(filename);
-      try {
-        await session.uploadAttachment(draft.board, draft.card, filename, image.data_url.split(",", 2)[1]);
-      } catch (error) {
-        if (!(await exists())) throw error;
-      }
-      if (!(await exists())) throw new Error("카드에서 첨부를 확인하지 못했습니다.");
-    }
+    for (const file of draft.files) await uploadVerified(file);
 
-    if (recording?.blob) {
-      report("화면 녹화를 첨부하는 중...");
-      const bytes = new Uint8Array(await recording.blob.arrayBuffer());
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 8192) {
-        binary += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + 8192)));
-      }
-      await session.uploadAttachment(draft.board, draft.card, `tweezer-${draft.externalId}-interaction.webm`, btoa(binary));
-    }
-
-    const createdUid = draft.card;
-    const createdBoard = draft.board;
-    const createdCardTitle = draft.title;
-    const cardUrl = `${deriveUiOrigin(origin)}/board/${createdBoard}/${createdUid}`;
-    await pushRecentCard({ cardUid: createdUid, boardUid: createdBoard, title: createdCardTitle, url: cardUrl, at: Date.now() });
+    lastReport = { board: draft.board, card: draft.card, title: draft.title };
+    await recent.push({
+      cardUid: draft.card,
+      boardUid: draft.board,
+      title: draft.title,
+      url: linkFor(draft.board, draft.card),
+      at: Date.now(),
+    });
 
     draft = null;
     uncertainUploads.clear();
+    workspaceBoard = "";
     fields.forEach((field) => { field.disabled = false; });
     resource.disabled = resource.options.length <= 1;
-    resetCapture();
-    recording = null;
-    recordingPreview.hidden = true;
-    recordingPreview.removeAttribute("src");
-    actions = [];
+    clearPayload();
+    workspace.clear();
+    recordingPanel.reset();
     titleInput.value = "";
     detailsInput.value = "";
-    report(`카드 등록 완료! (${uploadable.length}개 이미지 첨부됨)`);
+    titleAuto = false;
+    titleHint.hidden = true;
+    showDone();
+    report("보냈어요! 내가 보낸 문의에서 상태를 볼 수 있어요.");
+    sayCue("send", "보냈어요!");
   } catch (error) {
     fields.forEach((field) => { field.disabled = false; });
     resource.disabled = resource.options.length <= 1;
-    report(draft?.card
-      ? `카드(${draft.card})는 생성됐으나 첨부 중 오류: ${error?.code === "auth_expired" ? "다시 로그인해 이어가세요." : errorMessage(error)}`
-      : errorMessage(error));
+    if (draft?.card) {
+      // The card exists, so a retry only finishes the uploads.
+      const { title, hint } = friendlyError(error);
+      report(`문의는 만들어졌어요. 자료를 다 올리지 못했어요. ${`${title} ${hint}`.trim()} 다시 보내면 이어서 올려요.`);
+    } else {
+      reportError(error, "send");
+    }
   } finally {
     submitting = false;
     signIn.disabled = false;
-    updateSubmit();
+    updateAll();
+  }
+}
+
+// --- Done card and follow-up ------------------------------------------------------------------
+function showDone() {
+  doneTitle.textContent = lastReport?.title ?? "";
+  doneOpen.href = lastReport ? linkFor(lastReport.board, lastReport.card) : "#";
+  cardState.textContent = lastStateText || "상태를 확인하는 중...";
+  followupBox.hidden = true;
+  doneFollowup.hidden = typeof session?.appendCardNote !== "function";
+  doneEl.hidden = false;
+  // The card sits right under the status line; bring it into view after a long form.
+  doneEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+doneFollowup.addEventListener("click", () => {
+  followupBox.hidden = !followupBox.hidden;
+  if (!followupBox.hidden) followupText.focus();
+});
+
+followupSend.addEventListener("click", async () => {
+  const text = followupText.value.trim();
+  if (!text || !lastReport || !session || submitting) return;
+  if (typeof session.appendCardNote !== "function") {
+    doneFollowup.hidden = true;
+    followupBox.hidden = true;
+    return;
+  }
+  followupSend.disabled = true;
+  followupSend.textContent = "보내는 중...";
+  try {
+    await session.appendCardNote(lastReport.board, lastReport.card, text);
+    followupText.value = "";
+    report("추가 설명을 보냈어요.");
+  } catch (error) {
+    // Hosts without note support lose the button for this session; other failures stay retryable.
+    if (error?.code === "unsupported") {
+      doneFollowup.hidden = true;
+      followupBox.hidden = true;
+    }
+    reportError(error, "followup");
+  } finally {
+    followupSend.disabled = false;
+    followupSend.textContent = "추가 설명 보내기";
   }
 });
 
+doneNew.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  pick.focus();
+});
+
+// --- Card polling -----------------------------------------------------------------------------
+async function pollCardState() {
+  if (!session || !polledCard || !isNativeUid(polledCard.board)) return;
+  try {
+    const page = await session.listProjectCards(polledCard.board, { limit: 50, includeClosed: true });
+    const cards = Array.isArray(page?.items) ? page.items : Array.isArray(page?.cards) ? page.cards : [];
+    const card = cards.find((item) => item.card_uid === polledCard.card || item.uid === polledCard.card);
+    if (!card) return;
+    const state = recent.noteState(polledCard.card, card);
+    const text = `${state.label}${state.detail ? ` · ${state.detail}` : ""}`;
+    lastStateText = text;
+    cardState.textContent = text;
+    await recent.render();
+  } catch {
+    lastStateText = "";
+    cardState.textContent = "상태를 확인하지 못했어요.";
+  }
+}
+
+function startCardPolling(boardUid, cardUid, titleText) {
+  clearInterval(cardPollTimer);
+  polledCard = { board: boardUid, card: cardUid };
+  doneTitle.textContent = titleText || `문의 ${cardUid}`;
+  doneOpen.href = linkFor(boardUid, cardUid);
+  // The card exists from here on, so the success card shows even while uploads finish.
+  doneFollowup.hidden = typeof session?.appendCardNote !== "function";
+  doneEl.hidden = false;
+  lastStateText = "";
+  cardState.textContent = "상태를 확인하는 중...";
+  void pollCardState();
+  cardPollTimer = setInterval(() => { void pollCardState(); }, 30000);
+}
+
+// --- Autostart (context menu / shortcut) ------------------------------------------------------
+async function consumeAutostart() {
+  if (!session || !chrome.storage?.session || picking) return;
+  let entry;
+  try {
+    const stored = await chrome.storage.session.get(AUTOSTART_KEY);
+    entry = stored?.[AUTOSTART_KEY];
+    await chrome.storage.session.remove(AUTOSTART_KEY);
+  } catch {
+    return;
+  }
+  if (!entry || typeof entry.at !== "number" || Date.now() - entry.at > AUTOSTART_MAX_AGE_MS) return;
+  const tab = await activeTab();
+  if (entry.tabId !== undefined && tab?.id !== entry.tabId) return;
+  await startPicking();
+}
+
+// --- Help -------------------------------------------------------------------------------------
+byId("help").addEventListener("click", () => {
+  openHelp(overlayRoot, { helpContact: serverExtra.help });
+});
+
+// --- Field change tracking --------------------------------------------------------------------
+for (const field of [board, column, priority, credential, titleInput, detailsInput]) {
+  field.addEventListener("input", onDraftChanged);
+  field.addEventListener("change", onDraftChanged);
+}
+
+// --- Startup ----------------------------------------------------------------------------------
+async function startUp() {
+  await restoreStartupState();
+  await restoreWorkspace();
+  updateAll();
+  await consumeAutostart();
+}
+
 window.addEventListener("pagehide", () => {
   clearInterval(cardPollTimer);
-  if (mediaRecorder?.state === "recording") mediaRecorder.stop();
-  if (pendingTab) void chrome.tabs.sendMessage(pendingTab.id, { type: "picker:off" }).catch(() => {});
+  stopPicking();
+  voices.stopAll();
+  tabVoice.stopAll();
+  fieldVoices.forEach((handle) => handle.stop());
+  stopSpeaking();
+  recordingPanel.shutdown();
+  workspace.flush(); // keep the snapshot for the next panel open
   void session?.close().catch(() => {});
 }, { once: true });
 
-void restoreStartupState();
-updateSubmit();
+prefs = await prefStore.get();
+applyPrefs(document.documentElement, prefs);
+syncPrefControls();
+void startUp();
+updateAll();

@@ -1,27 +1,70 @@
 @import "tailwindcss" source(none);
-@source "./index.html";
-@source "./composer.js";
+@import "./voice.css";
+@import "./flow-ui.css";
+@import "./onboarding.css";
+@import "./prefs.css";
+@source "./";
 @plugin "daisyui";
 
-:root { color-scheme: light dark; }
-body { min-width: 320px; background: #f7f7f5; color: #222321; }
+:root { color-scheme: light dark; --surface: #f7f7f5; --ink: #222321; }
+body { min-width: 320px; background: var(--surface); color: var(--ink); }
 main { min-height: 100vh; }
-h2 { font-size: .9rem; font-weight: 600; }
+h2 { font-size: .8rem; font-weight: 600; }
 .section-heading { display: flex; align-items: flex-start; gap: .65rem; }
 .section-heading p { margin-top: .15rem; color: color-mix(in srgb, currentColor 62%, transparent); font-size: .78rem; line-height: 1.35; }
 .step { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; flex: 0 0 1.4rem; border: 1px solid #b9b9b2; border-radius: 999px; color: #565751; font-size: .72rem; font-variant-numeric: tabular-nums; }
-.hint { color: #6c6d68; font-size: .74rem; line-height: 1.4; }
+.hint { color: color-mix(in srgb, currentColor 55%, transparent); font-size: .74rem; line-height: 1.45; }
 .status-dot { width: .5rem; height: .5rem; border-radius: 999px; background: #22c55e; flex: 0 0 .5rem; }
-.selection-chip { padding: .4rem .6rem; border-radius: .5rem; background: color-mix(in srgb, #7c3aed 10%, transparent); border: 1px solid color-mix(in srgb, #7c3aed 32%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .preview-card { overflow: hidden; border-radius: .55rem; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); }
-.preview-card figcaption { display: flex; align-items: center; justify-content: space-between; gap: .35rem; padding: .35rem .5rem; font-size: .72rem; font-weight: 500; }
-.preview-card img { display: block; width: 100%; max-height: 150px; object-fit: cover; object-position: top; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+
+/* Success card shown after a card was sent. */
+.done-check { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 999px; background: #22c55e; color: #fff; font-size: 1.5rem; font-weight: 700; }
+
+/* Inline comment editing: textarea and its mic button share one row. */
+.payload-comment-wrap { flex: 1; min-width: 0; }
+.payload-comment-wrap .voice-btn { flex: 0 0 auto; }
+
+/* Progress and errors stay in view while the panel scrolls. */
 .status-bar:empty { display: none; }
-.status-bar { padding: .45rem .65rem; border-radius: .5rem; background: color-mix(in srgb, currentColor 6%, transparent); line-height: 1.4; }
+.status-bar { position: sticky; top: 0; z-index: 20; margin: 0 -.25rem; padding: .5rem .75rem; border: 1px solid color-mix(in srgb, currentColor 10%, transparent); border-radius: .6rem; background: color-mix(in srgb, var(--surface) 90%, transparent); backdrop-filter: blur(8px); line-height: 1.45; }
+
+/* Payload list: one row per picked element. */
+.payload-item { display: flex; align-items: flex-start; gap: .6rem; padding: .5rem; border: 1px solid color-mix(in srgb, currentColor 10%, transparent); border-radius: .7rem; background: color-mix(in srgb, currentColor 4%, transparent); }
+.payload-thumb { position: relative; flex: 0 0 3.5rem; width: 3.5rem; height: 3.5rem; padding: 0; overflow: hidden; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: .55rem; background: color-mix(in srgb, currentColor 6%, transparent); cursor: zoom-in; }
+.payload-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.payload-index { position: absolute; top: 3px; left: 3px; min-width: 1.05rem; height: 1.05rem; padding: 0 4px; border-radius: 999px; background: #7c3aed; color: #fff; font-size: .66rem; font-weight: 700; line-height: 1.05rem; text-align: center; }
+.payload-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .7rem; color: color-mix(in srgb, currentColor 70%, transparent); }
+.payload-comment { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font-size: .78rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; cursor: text; }
+.payload-comment:hover { text-decoration: underline; text-decoration-color: #7c3aed; text-underline-offset: 3px; }
+.payload-comment.is-placeholder { color: color-mix(in srgb, currentColor 45%, transparent); font-style: normal; }
+.payload-comment.is-placeholder:hover { text-decoration: none; }
+.payload-comment-edit { width: 100%; font-size: .78rem; }
+.payload-remove { margin: -.25rem -.25rem 0 0; color: color-mix(in srgb, currentColor 55%, transparent); }
+
+/* Image editor: fills the panel while open. */
+.ed { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); }
+.ed-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.ed-stage { flex: 1; overflow: auto; padding: 12px; background: color-mix(in srgb, currentColor 7%, var(--surface)); }
+.ed-canvas-wrap { position: relative; width: max-content; }
+.ed canvas { display: block; touch-action: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); }
+.ed-tools { display: flex; flex-wrap: wrap; gap: .4rem; padding: .5rem .75rem; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.ed-toolbar { display: flex; gap: .2rem; padding: .2rem; border-radius: .6rem; background: color-mix(in srgb, currentColor 7%, transparent); }
+.ed-tool { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 2.7rem; padding: .3rem .35rem; border: 0; border-radius: .45rem; background: transparent; color: inherit; font-size: .62rem; cursor: pointer; }
+.ed-tool.is-active { background: #7c3aed; color: #fff; }
+.ed-swatch { width: 1.3rem; height: 1.3rem; padding: 0; border: 2px solid transparent; border-radius: 999px; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); cursor: pointer; }
+.ed-swatch.is-active { border-color: var(--surface); outline: 2px solid #7c3aed; }
+.ed-stroke { display: grid; place-items: center; width: 2rem; height: 1.3rem; padding: 0; border: 0; border-radius: .4rem; background: transparent; color: inherit; cursor: pointer; }
+.ed-stroke span { display: block; width: 1rem; border-radius: 999px; background: currentColor; }
+.ed-stroke[data-width="2"] span { height: 2px; }
+.ed-stroke[data-width="4"] span { height: 4px; }
+.ed-stroke[data-width="8"] span { height: 8px; }
+.ed-stroke.is-active { background: #7c3aed; color: #fff; }
+.ed-foot { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.ed-text { position: absolute; min-width: 5rem; padding: 0; border: 1px dashed #7c3aed; border-radius: 2px; background: rgba(24, 24, 26, .75); outline: none; resize: none; overflow: hidden; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; font-weight: 600; white-space: pre; }
+
 button, input, select, textarea { border-radius: .55rem; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 38%, transparent); outline-offset: 2px; }
 @media (prefers-color-scheme: dark) {
-  body { background: #16161a; color: #f0f0ec; }
-  .hint, .section-heading p { color: #a8a8a1; }
+  :root { --surface: #16161a; --ink: #f0f0ec; }
   .step { border-color: #66665f; color: #c9c9c1; }
 }

@@ -1,0 +1,43 @@
+/* Flow UI: step tracker, quick phrase chips and the pre-send confirm sheet.
+   Plain CSS on purpose: sizes use rem so large-print mode scales everything. */
+
+/* Step tracker: badges hug their labels, connectors share the leftover space. */
+.fl-steps-list { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.fl-step { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.fl-step + .fl-step::before { content: ""; flex: 1 1 1rem; min-width: .75rem; height: 2px; border-radius: 999px; background: color-mix(in srgb, currentColor 16%, transparent); }
+.fl-step-badge { display: grid; place-items: center; flex: 0 0 1.75rem; width: 1.75rem; height: 1.75rem; border: 1px solid color-mix(in srgb, currentColor 32%, transparent); border-radius: 999px; color: color-mix(in srgb, currentColor 62%, transparent); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fl-step[data-state="current"] .fl-step-badge { border-color: #7c3aed; background: #7c3aed; color: #fff; }
+.fl-step[data-state="done"] .fl-step-badge { border-color: color-mix(in srgb, #7c3aed 45%, transparent); background: color-mix(in srgb, #7c3aed 14%, transparent); color: #7c3aed; }
+.fl-step-label { white-space: nowrap; font-size: .82rem; color: color-mix(in srgb, currentColor 68%, transparent); }
+.fl-step[data-state="current"] .fl-step-label { font-weight: 700; color: inherit; }
+.fl-step[data-state="done"] .fl-step-label { color: color-mix(in srgb, currentColor 55%, transparent); }
+
+/* Quick phrase chips: big pill targets that are easy to tap and read. */
+.fl-chips { display: flex; flex-wrap: wrap; gap: .45rem; }
+.fl-chip { min-height: 44px; padding: .45rem .95rem; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 999px; background: color-mix(in srgb, currentColor 4%, transparent); color: inherit; font: inherit; font-size: 1rem; line-height: 1.25; cursor: pointer; }
+.fl-chip:hover { border-color: color-mix(in srgb, #7c3aed 55%, transparent); background: color-mix(in srgb, #7c3aed 8%, transparent); }
+.fl-chip:disabled { opacity: .45; cursor: default; }
+
+/* Confirm sheet: covers the panel, card slides up from the bottom edge. */
+.fl-sheet { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0, 0, 0, .45); }
+.fl-sheet-card { display: flex; flex-direction: column; gap: .8rem; max-height: 92%; overflow-y: auto; padding: 1rem; border-radius: 1rem 1rem 0 0; background: var(--surface); color: var(--ink); box-shadow: 0 -10px 30px rgba(0, 0, 0, .25); animation: fl-sheet-up .18s ease-out; }
+@keyframes fl-sheet-up { from { transform: translateY(14%); opacity: .5; } }
+.fl-sheet-heading { margin: 0; font-size: 1rem; font-weight: 700; }
+.fl-sheet-report-title { margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.fl-sheet-thumbs { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .2rem; }
+.fl-sheet-thumbs img { flex: 0 0 4rem; width: 4rem; height: 4rem; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: .55rem; object-fit: cover; object-position: top left; }
+.fl-sheet-checks { display: flex; flex-direction: column; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.fl-sheet-checks li { display: flex; align-items: flex-start; gap: .5rem; font-size: .88rem; line-height: 1.5; }
+.fl-sheet-check-icon { flex: 0 0 auto; color: #7c3aed; font-weight: 700; }
+.fl-sheet-notes { margin: 0; padding: .6rem .8rem; border-left: 3px solid #7c3aed; border-radius: .5rem; background: color-mix(in srgb, currentColor 5%, transparent); font-size: .88rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fl-sheet-recording { margin: 0; font-size: .8rem; color: color-mix(in srgb, currentColor 60%, transparent); }
+.fl-sheet-actions { display: flex; flex-direction: column; gap: .5rem; margin-top: .2rem; }
+.fl-sheet-btn { min-height: 52px; width: 100%; padding: .6rem 1rem; border: 1px solid transparent; border-radius: .6rem; font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.fl-sheet-btn-confirm { border-color: #7c3aed; background: #7c3aed; color: #fff; }
+.fl-sheet-btn-confirm:hover { background: color-mix(in srgb, #7c3aed 88%, #000); }
+.fl-sheet-btn-cancel { border-color: color-mix(in srgb, currentColor 28%, transparent); background: transparent; color: inherit; }
+.fl-sheet-btn-cancel:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-sheet-card { animation: none; }
+}

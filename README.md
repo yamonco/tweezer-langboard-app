@@ -1,62 +1,106 @@
-# Tweezer Langboard app
+# Tweezer — report web page problems as LangBoard cards
 
-Tweezer is a standalone Langboard external app. It has no FractalOps runtime dependency.
+Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users: click the part of a page that needs fixing, describe it by voice or text, confirm, and send it as one card to a LangBoard workspace. Everything the user picks, says, or records is only captured on an explicit click and only sent to the LangBoard server the user (or their administrator) connected. The published item lives at https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio.
 
-## Ownership and catalog boundary
+## Features
 
-This repository is the canonical public source for Tweezer. Goldenbase and FractalOps are not build, runtime, or release dependencies. The Langboard server owns the official catalog projection in its own repository. A catalog change references a tagged Tweezer release asset and its SHA-256 digest, then is reviewed and merged by Langboard maintainers. Tweezer source changes stay in this repository.
+**End users**
 
-Release flow:
+- Three-step flow — 고르기 → 설명하기 → 보내기 — with the big button always leading to the next step.
+- On-page picking: banner guidance ("고치고 싶은 곳을 클릭하세요"), a hover badge, and a pick-confirmation toast; screenshots are clean (Tweezer UI is hidden while capturing).
+- Cropped, annotated element screenshots; optional full-page overview; optional screen recording (compact WebM, ≤60 s / ≤4 MB, plus a storyboard JPEG).
+- Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages.
+- Quick phrase chips, auto-suggested card title, and a confirm-before-send sheet listing exactly what will be sent (on by default, can be switched off).
+- Reassuring "보냈어요!" completion screen with the card link; "내가 보낸 문의" shows status in plain words.
+- Auto-save: picked items and typed text survive an accidental panel close (session storage, largest screenshots dropped first near quota).
+- Follow-up: "이어서 설명 보내기" appends a dated note to the last card when the server supports description updates.
+- One-action start: toolbar click, right-click "Tweezer로 문의하기", or Ctrl/Cmd+Shift+Y opens the panel and starts picking; the toolbar click never closes the panel by accident.
+- First-use tour (3 slides), an always-available 도움말 modal, and environment info (browser, OS, screen size, language) attached to every card.
 
-1. Build and validate the package and MV3 extension in this repository.
-2. Create a signed/tagged release asset from the package build.
-3. Submit the Langboard catalog projection with the exact repository, tag, asset name, and digest.
-4. Install the approved package on a board, grant board capabilities, select a site resource, and issue a connection credential separately.
+**Accessibility**
 
-## Chrome extension
+- Persistent 큰 글씨 (large text) and 진하게 (high contrast) modes; gentle sound cues.
+- ≥44 px targets, visible focus rings, and `aria-live` status announcements.
 
-Build with Node.js 22 or later.
+**Administrators and self-hosters**
+
+- Saved servers with a "서버 확인" check (OAuth discovery), manual address entry, and a zero-typing setup-link page (`setup.html`) carrying the server address, the optional LangBoard web-UI origin for card links, and an optional help phone number shown in the panel. Only https origins are accepted.
+- Distribution helpers: build a setup link per server and share it by QR code or e-mail.
+
+**Privacy**
+
+- Nothing is collected in the background; only what the user captures and confirms leaves the device.
+- The recording's interaction log stores clicks and field names/lengths only; typed values require an explicit opt-in, and password or secret fields are always redacted.
+- No analytics, ads, or trackers; the OAuth access token and draft live in session storage and clear when Chrome closes. See [docs/security.md](docs/security.md) for the full privacy policy.
+
+## Install
+
+- **Users**: install from the Chrome Web Store: https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio (extension ID `ipfidfcpmmjbeeejfiidbalbaholffio`).
+- **Developers**: build and load unpacked:
 
 ```sh
 npm ci
-python3 scripts/validate_package.py
-python3 scripts/build_package.py
 npm run build:extension
-node --test extension/langboard.test.js
 ```
 
-Load `dist/extension` as an unpacked extension, then click Tweezer in the toolbar on the page you want to review. Enter your Langboard API HTTPS origin and sign in using its native OAuth provider. Tweezer lists the boards visible to your account. Pick a board and supply its approved site resource ID and a Tweezer app-connection credential for that board. The credential fields and access token stay in the open side panel’s memory.
+then `chrome://extensions → Developer mode → Load unpacked → dist/extension`. The manifest key is the store item's public key, so the unpacked build has the same ID as the store install (`ipfdfcpmmjbeeejfiidbalbaholffio`) and setup links work in both; Chrome does not allow the unpacked build and the store install to be enabled at the same time.
 
-Select an element, review both screenshots and submit. The app-connection credential creates the app-owned card. The signed-in user must have native permission to edit the card and add attachments. Tweezer uploads through the Langboard native attachment action and reads back both attachment records. Keep the panel open until completion to retain the request identity and captures for reconciliation.
+## Self-hosting LangBoard
 
-The extension requires the Langboard OAuth server at `/mcp/oauth`, dynamic public-client registration, PKCE and `mcp:access`. Allow the exact installed extension origin and its Chrome identity redirect URL. The QA host operator configures the upstream identity provider callback separately.
+Point Tweezer at your own LangBoard instance instead of the publisher's default (`https://api-langboard.yamon.io`). Requirements:
 
-See the [Chrome deployment guide](docs/chrome-deployment.md) for release packaging, OAuth configuration, and Chrome Web Store publication.
+- **HTTPS only** — the extension rejects non-https origins.
+- **OAuth discovery** — `GET /.well-known/oauth-authorization-server/mcp/oauth` must advertise issuer, registration, authorization, and token endpoints on the same origin under `/mcp/oauth`; dynamic public-client registration and PKCE S256 must be enabled.
+- **MCP stream** — `GET /mcp/oauth/stream` is the MCP endpoint Tweezer connects to with the user's access token (board discovery, card creation, attachment upload and readback).
+- **App endpoints** — `GET /apps/v1/boards/{board}/resources` and `POST|GET /apps/v1/boards/{board}/cards` for app-owned card reads and creation.
 
-The browser SDK boundary is documented in [Langboard SDK contract](docs/sdk-contract.md). Tweezer has no dedicated server. Human native OAuth and app connection credentials remain separate, while board discovery, app-card creation, resource reads, and attachment readback use the shared Langboard contracts.
+Users connect by typing the server address manually, or by pressing **서버 확인** (a discovery-based check that the address really is a LangBoard), or — zero typing — by opening a setup link:
 
-After native OAuth, Tweezer loads both the user's starred boards and all boards visible to that account. The selected board controls where the card is created. The optional site-memory switch stores only a hostname-to-board UID mapping in Chrome local storage. It stores no access token, app credential, page content or screenshot. A remembered mapping is only a suggestion and is revalidated against the current board list after every sign-in.
+```text
+chrome-extension://ipfidfcpmmjbeeejfiidbalbaholffio/setup.html#server=https://api.example.com&ui=https://board.example.com&help=1600-1234
+```
 
-## Catalog package
+`server` (required) is the LangBoard API https origin; `ui` (optional) is the web-UI origin card links open in; `help` (optional) is a phone number shown in the panel. Build one link per server and distribute it by QR code or e-mail.
 
-`manifest.json` is a portable Langboard app package. `panel/assets/tweezer-picker.svg` is the violet tweezer picker icon. The package contains no credentials, tenant identifiers, private URLs, or customer data.
+## For elderly users (3 steps)
 
-Install through the Langboard administrator package catalog or manual package upload. Approve the declaration first, then grant the Tweezer app on the target board, select the approved `site` resource, and issue a connection credential. These are separate host-controlled actions.
+1. Click the Tweezer icon (or right-click the page → "Tweezer로 문의하기").
+2. Click the spot to fix on the page, then talk or tap a ready-made sentence.
+3. Check the summary and press 보내기 — the card link appears when it is sent.
 
-The catalog package is the root `tweezer-<version>.zip`. The Chrome ZIP is a separate artifact and must not be uploaded as the Langboard catalog package. For each release, record the exact tag, asset name and SHA-256 in the Langboard catalog change. This interaction capture and status polling revision releases as `v0.1.5`.
+## For developers
 
-### First setup
+Node.js 22+, npm, Python 3.
 
-1. In **Langboard → App catalog**, install the official **Tweezer** package.
-2. On the target board, approve the declared capabilities and grant Tweezer access.
-3. Select an approved `site` resource. Ask the board administrator for a Tweezer connection credential. Enter it only in the open extension panel.
-4. Install the matching Chrome extension. For local QA, use `chrome://extensions → Developer mode → Load unpacked` and choose `dist/extension`.
-5. Open the customer page, sign in through native Langboard OAuth, select the board and site, choose an element, review both captures, and create one card.
+```sh
+npm ci
+node --test extension/*.test.js
+npm run build:extension
+python3 scripts/package_extension.py
+python3 scripts/validate_package.py
+```
 
-If the board or site list is empty, stop at that step. Board grant, approved site resource and connection credential are host-controlled prerequisites.
+`package_extension.py` produces `dist/extension/` and the store ZIP; `validate_package.py` is a public-data scan that must pass before any commit. Release packaging and store publication are described in [docs/chrome-deployment.md](docs/chrome-deployment.md); the SDK boundary in [docs/sdk-contract.md](docs/sdk-contract.md); the architecture and module ownership in [docs/architecture.md](docs/architecture.md).
 
-### Interaction capture and card status
+Module map:
 
-Use **녹화 시작** before reproducing a problem. Chrome opens its standard screen-share picker. The recording is WebM and is attached to the card after the current-screen and full-page captures. The card description also includes an ISO-timestamped interaction log with click targets, field names and non-sensitive field values. Passwords, tokens and connection credentials are recorded as `[redacted]`.
+| Module | Role |
+| --- | --- |
+| `extension/composer.js` | Panel flow: connect, board pick, payload list, submit, card polling. |
+| `extension/content.js` | On-page picker, banner/badge/toast, comment box with mic and chips, interaction log. |
+| `extension/capture.js` | Viewport and full-page capture, cropping, highlight drawing. |
+| `extension/editor.js` | Annotation of picked crops (arrow, pen, crop frame). |
+| `extension/langboard.js` | OAuth PKCE, MCP client, app endpoints, card-description markdown. |
+| `extension/speech.js` | Dictation (webkitSpeechRecognition) and spoken read-back (speechSynthesis). |
+| `extension/friendly.js` | Plain-Korean wording: phrases, step labels, error translations. |
+| `extension/recorder.js` | Bounded re-encoded screen recording plus storyboard. |
+| `extension/server.js` | Saved servers, 서버 확인 discovery check, setup-link parse/build, card links. |
+| `extension/persist.js` | Draft auto-save in session storage with quota-aware dropping. |
+| `extension/prefs.js` | Accessibility preferences, sound cues. |
+| `extension/onboarding.js` | First-use tour and help modal. |
+| `extension/steps.js` / `chips.js` / `confirm-sheet.js` | Step tracker, quick phrases, confirm-before-send sheet. |
+| `extension/background.js` | Toolbar click, context menu, keyboard shortcut, autostart handoff. |
 
-After card creation, Tweezer polls the selected board every 30 seconds using the signed-in native card list. It shows the card's current column in the panel. Archived cards, explicit closed states and columns named `Closed`, `닫힘` or `완료` are grouped as **닫힌 목록**. Polling uses bounded pages and does not create or move cards.
+## Privacy and license
+
+The public privacy policy and security overview is [docs/security.md](docs/security.md). Source is licensed under the LICENSE in the repository root.

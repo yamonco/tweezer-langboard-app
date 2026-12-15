@@ -1,8 +1,89 @@
-# Security boundary
+# Tweezer — Privacy Policy & Security
 
-- Langboard owns identity, OAuth, board membership, app approval, site resource consent, and connection credentials.
-- Tweezer never asks for or stores a Langboard password.
-- The extension uses HTTPS origins, PKCE, state validation, issuer validation, and connection-scoped tokens.
-- App cards use stable request IDs. Unknown writes are reconciled through Langboard receipt reads before retry.
-- Capture files are temporary and expire after upload or a bounded retention period.
-- This public repository must contain no secrets, customer URLs, tokens, cookies, or exported screenshots.
+Effective for version 0.4.0 of the Chrome extension "Tweezer".
+
+**한글 요약 (요점 5줄)**
+
+- Tweezer는 여러분이 누른 "담기", "녹화", "마이크" 등의 동작에만 반응해요. 배경에서 아무것도 수집하지 않아요.
+- 담은 사진, 의견, 화면 녹화는 오직 여러분이 연결한 LangBoard 서버(기본 주소 또는 자체 호스팅 주소)로만 전송돼요.
+- 로그인 토큰과 보내기 전 임시 저장 내용은 브라우저 안에만 있고, Chrome을 닫으면 지워져요.
+- 마이크 받아쓰기를 켜면 음성 인식은 Chrome 자체 기능이 처리해요. Tweezer나 LangBoard는 소리를 받지 않아요.
+- 광고, 분석, 추적 기능은 전혀 없어요. 문의: 아래 GitHub Issues.
+
+This repository is public; this page is also the privacy policy URL registered for the Chrome Web Store item.
+
+## What Tweezer captures, and only when the user asks
+
+Nothing is collected automatically in the background. An action from the user (clicking 담기, 녹화 시작, the microphone, or 보내기) is required before anything is captured.
+
+When the user builds a report, Tweezer prepares:
+
+- **Picked elements** — a cropped screenshot of each element the user clicked, with the Tweezer highlight/annotation drawn on it (JPEG), plus technical metadata: page address, document title, CSS selector, element tag, position and size, and a short text preview of the element.
+- **Comments** — the text the user types, or dictates by voice, for each picked element and for the overall request.
+- **Optional full-page overview** — a stitched full-page screenshot, attached only when the user ticks the overview option.
+- **Optional screen recording** — see the dedicated section below.
+- **Environment info** — browser name and version, operating system, screen size, and language, attached to every card.
+- **OAuth sign-in data** — a LangBoard access token obtained through Chrome's sign-in flow, used only to talk to the connected server.
+
+Tweezer never takes screenshots on its own, and has no scheduled or background capture. The only typing Tweezer observes on the page is the recording interaction log described below — field names and lengths by default, values only on explicit opt-in.
+
+## Where the data goes
+
+Everything the user sends goes to exactly one place: **the LangBoard server the user (or their administrator) explicitly connected**, entered as an HTTPS address. The published default is `https://api-langboard.yamon.io`; an organization can point Tweezer at its own self-hosted server instead. All server communication is HTTPS only.
+
+- The publisher (yamon.io) receives report data only if the user is connected to the publisher's own LangBoard server. Tweezer itself has no other endpoint, no analytics, and no crash reporting.
+- Once sent, the report becomes a card in the connected LangBoard workspace, where the **LangBoard server's own privacy policy and access controls** apply. Card visibility, retention, and deletion are managed by that server's administrators.
+- The user always sees a confirmation sheet ("이렇게 보내겠어요") listing exactly what will be sent — photos, comments, page address, optional recording — before the card goes out. This confirmation can be turned off in preferences, but is on by default.
+
+## Local data on the device
+
+Tweezer stores data only in Chrome extension storage on the user's device:
+
+- `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), and recent card links.
+- `chrome.storage.session`: the LangBoard OAuth access token and the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
+
+Nothing in local or session storage is sent anywhere except to the connected LangBoard host. Logging out (로그아웃) or removing the extension clears this data.
+
+## Third-party processing
+
+- **Voice dictation (optional)** — the microphone button uses Chrome's built-in Web Speech API (`webkitSpeechRecognition`). Audio is processed by **Chrome's own speech service**, under Google's handling for that feature — not by Tweezer, not by LangBoard, and never stored by the extension. Dictation can simply not be used; typing always works.
+- **Spoken read-back (optional)** — status messages can be read aloud with the browser's local `speechSynthesis` voices; no audio or text leaves the device for this.
+- **Chrome Web Store / Chrome identity** — sign-in uses `chrome.identity` to open the LangBoard OAuth page; the Chrome Web Store itself provides standard install/update services. No other third parties receive data.
+
+## Screen recording specifics
+
+Recording only runs when the user clicks 녹화 시작 and confirms Chrome's own screen-share picker.
+
+- The recording is re-encoded locally to a compact WebM (VP9 or VP8): at most 60 seconds and 4 MB, downscaled to at most 1280 px wide, 8 frames per second, capped bitrate.
+- A storyboard JPEG of six key frames with timestamps is attached alongside the video.
+- The interaction log records clicks and, for typing, **field name and text length only**. Typed values are included **only** if the user turns on the opt-in preference "녹화 중 입력한 글자도 기록" (off by default). Password or secret fields are always redacted to `[redacted]`, even with the opt-in on.
+
+## Security
+
+- **HTTPS only** — every server address must be an HTTPS origin; non-HTTPS origins are rejected.
+- **OAuth 2.0 with PKCE** — authorization-code flow with S256 code challenge, `state` and issuer validation, and dynamic public-client registration. Tweezer holds no client secrets and never asks for a LangBoard password.
+- **Token handling** — the access token lives only in Chrome session storage and is transmitted only to the connected LangBoard host over HTTPS. It is never placed in web pages, URLs of other services, or long-term storage.
+- **No remote code** — every script is bundled in the extension package, loaded as MV3 modules under the platform content-security policy; no eval, no remote scripts, no code fetched at runtime.
+- **Least privilege** — permissions are requested narrowly and justified per permission on the store listing. The web-accessible setup page only parses a setup link and fills in a server address; it holds no data beyond that.
+
+## Retention and deletion
+
+- Sent reports become cards in the connected LangBoard workspace; they are deleted there (by the user or the workspace administrator) using LangBoard's own card deletion.
+- Drafts and the access token sit in session storage and disappear when Chrome closes; 로그아웃 clears them immediately.
+- Preferences, saved servers, site-board memory, and recent card links are removed by uninstalling the extension or clearing extension data from `chrome://extensions`.
+
+## Google API Services User Data Policy — Limited Use
+
+Tweezer's use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements. User data is used only to provide and improve Tweezer's single purpose — helping the user report a page problem to their LangBoard workspace — and is never sold, used for advertising, or transferred to data brokers.
+
+## Users
+
+Tweezer is designed for elderly, non-technical users, with large-text and high-contrast modes, ≥44 px touch targets, plain-Korean messages, and voice dictation as an alternative to typing. Tweezer is not directed at children under 13, does not knowingly collect data from children, and contains no age-restricted content.
+
+## Changes
+
+Changes to this policy are tracked in this public repository's history (https://github.com/yamonco/tweezer-langboard-app/commits/main/docs/security.md). Material changes are noted in the extension's store-listing update notes for the affected version.
+
+## Contact
+
+Questions or reports: open an issue at https://github.com/yamonco/tweezer-langboard-app/issues

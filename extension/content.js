@@ -1,9 +1,22 @@
 const scope = globalThis;
 if (!scope.tweezerController) {
   scope.tweezerController = true;
-  let picker;
+  let hover = null;
   let restoring;
+  let picking = false;
   let recording = false;
+  // Typed values are only reported when the panel explicitly asked for them; the default is off.
+  let includeValues = false;
+  // True between payload:pick and the panel's reply: screenshots must stay free of Tweezer UI.
+  let pickPending = false;
+  let popover = null;
+  let banner = null;
+  let toast = null;
+  let toastTimer = 0;
+  let sequence = 0;
+  // Quick phrase chips shown in the comment box; the panel provides them on pick:start.
+  let phrases = [];
+  const pins = new Map();
 
   const escapeIdent = (value) => {
     if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
@@ -47,17 +60,13 @@ if (!scope.tweezerController) {
     return label.slice(0, 48);
   };
 
-  const cancel = (event) => {
-    if (event.key !== "Escape" || !picker) return;
-    event.preventDefault();
-    cleanup();
-    void chrome.runtime.sendMessage({ type: "picker:cancelled" }).catch(() => {});
-  };
-
-  const cleanup = () => {
-    picker?.destroy();
-    picker = void 0;
-    removeEventListener("keydown", cancel, true);
+  const send = (message, callback) => {
+    try {
+      const pending = chrome.runtime.sendMessage(message, callback);
+      if (pending?.catch) pending.catch(() => {});
+    } catch {
+      // The panel was closed; there is nobody to notify.
+    }
   };
 
   const nestedScrollAreas = () => Array.from(document.querySelectorAll("body *")).filter((element) => {
@@ -97,111 +106,545 @@ if (!scope.tweezerController) {
     };
   };
 
+  // Everything Tweezer draws into the page carries this attribute, so the picker can ignore its own UI.
+  const isOwnUi = (node) => node instanceof Element && node.closest("[data-tweezer-ui]") !== null;
+
+  const pinLayer = () => {
+    let layer = document.querySelector(":root > [data-tweezer-pins]");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.setAttribute("data-tweezer-ui", "");
+      layer.setAttribute("data-tweezer-pins", "");
+      layer.setAttribute("aria-hidden", "true");
+      Object.assign(layer.style, { position: "absolute", top: "0", left: "0", width: "0", height: "0", pointerEvents: "none", zIndex: "2147483645" });
+      document.documentElement.append(layer);
+    }
+    return layer;
+  };
+
+  const placePin = (entry) => {
+    const box = entry.target.getBoundingClientRect();
+    const x = box.x + scrollX;
+    const y = box.y + scrollY;
+    Object.assign(entry.outline.style, { transform: `translate(${x}px, ${y}px)`, width: `${box.width}px`, height: `${box.height}px` });
+    Object.assign(entry.pin.style, { transform: `translate(${x - 11}px, ${y - 11}px)` });
+  };
+
+  const removePin = (id) => {
+    const entry = pins.get(id);
+    if (!entry) return;
+    pins.delete(id);
+    entry.outline.remove();
+    entry.pin.remove();
+  };
+
+  const relayout = () => {
+    for (const [id, entry] of pins) {
+      if (!entry.target.isConnected) removePin(id);
+      else placePin(entry);
+    }
+  };
+
+  // Bring the pin layer back after it was hidden for a screenshot or a pick whose reply may never come.
+  const restorePins = () => {
+    pickPending = false;
+    pinLayer().style.display = "";
+    relayout();
+  };
+
+  const addPin = (id, target, index) => {
+    const layer = pinLayer();
+    const outline = document.createElement("div");
+    Object.assign(outline.style, {
+      position: "absolute", top: "0", left: "0", boxSizing: "border-box",
+      border: "2px solid #7c3aed", background: "rgba(124, 58, 237, 0.14)", borderRadius: "4px",
+      pointerEvents: "none", transition: "transform 60ms ease-out",
+    });
+    const pin = document.createElement("div");
+    pin.setAttribute("data-tweezer-pin", id);
+    // Keyboard users must be able to reopen the comment box without the mouse.
+    pin.setAttribute("role", "button");
+    pin.setAttribute("tabindex", "0");
+    pin.textContent = String(index);
+    pin.setAttribute("aria-label", `${index}번 항목, 설명 고치기`);
+    Object.assign(pin.style, {
+      position: "absolute", top: "0", left: "0", width: "22px", height: "22px", boxSizing: "border-box",
+      borderRadius: "999px", background: "#7c3aed", color: "#ffffff", textAlign: "center",
+      font: "700 12px/22px system-ui, -apple-system, sans-serif", boxShadow: "0 2px 8px rgba(0, 0, 0, 0.35)",
+      cursor: "pointer", pointerEvents: "auto",
+    });
+    pin.addEventListener("keydown", (event) => {
+      if (!picking || (event.key !== "Enter" && event.key !== " ")) return;
+      // Keep the key from scrolling the page or firing its shortcuts; open the box in edit mode.
+      event.preventDefault();
+      event.stopPropagation();
+      openPopover(id, "edit");
+    });
+    layer.append(outline, pin);
+    const entry = { target, outline, pin, comment: "" };
+    pins.set(id, entry);
+    placePin(entry);
+    return entry;
+  };
+
+  // A comment box anchored above the picked element. It lives in a shadow root so page styles cannot reach it.
+  const closePopover = () => {
+    if (!popover) return;
+    const current = popover;
+    popover = void 0;
+    // Stop panel-side speech recognition so it does not keep running unseen.
+    if (current.listening) send({ type: "voice:stop", id: current.id });
+    removeEventListener("scroll", current.follow, true);
+    removeEventListener("resize", current.follow);
+    current.host.remove();
+  };
+
+  const openPopover = (id, mode) => {
+    closePopover();
+    const entry = pins.get(id);
+    if (!entry) return;
+    const host = document.createElement("div");
+    host.setAttribute("data-tweezer-ui", "");
+    Object.assign(host.style, { position: "fixed", top: "0", left: "0", width: "0", height: "0", zIndex: "2147483647" });
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .pop { position: fixed; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); padding: 10px; background: #18181b; color: #fafafa;
+          border: 1px solid rgba(167, 139, 250, 0.55); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+          font: 13px/1.45 system-ui, -apple-system, sans-serif; }
+        .label { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #c4b5fd; font: 600 13px/1.3 system-ui, -apple-system, sans-serif; }
+        .label span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .num { flex: none; width: 22px; height: 22px; border-radius: 999px; background: #7c3aed; color: #fff; font: 700 12px/22px system-ui, sans-serif; text-align: center; }
+        textarea { display: block; box-sizing: border-box; width: 100%; min-height: 72px; resize: vertical; padding: 9px 10px; background: #0f0f12;
+          color: #fafafa; border: 1px solid #3f3f46; border-radius: 7px; font: 15px/1.5 system-ui, -apple-system, sans-serif; }
+        textarea:focus { outline: 2px solid #7c3aed; outline-offset: -1px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .chips:empty { display: none; }
+        .chip { appearance: none; box-sizing: border-box; min-height: 40px; padding: 8px 12px; background: #27272a; color: #e4e4e7;
+          border: 1px solid #3f3f46; border-radius: 999px; font: 500 13px/1.2 system-ui, sans-serif; cursor: pointer; }
+        .chip:focus-visible { outline: 2px solid #7c3aed; }
+        .row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+        .hint { flex: 1; color: #a1a1aa; font-size: 11.5px; }
+        button { appearance: none; border: 0; box-sizing: border-box; border-radius: 7px; padding: 8px 12px; min-height: 44px;
+          font: 600 14px/1.2 system-ui, sans-serif; cursor: pointer; }
+        button:focus-visible { outline: 2px solid #a78bfa; }
+        .cancel { background: #27272a; color: #e4e4e7; }
+        .save { background: #7c3aed; color: #fff; }
+        .mic { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 999px; background: #27272a; color: #c4b5fd;
+          display: inline-flex; align-items: center; justify-content: center; }
+        .mic.listening { background: #7c3aed; color: #fff; animation: tweezer-pulse 1.2s ease-in-out infinite; }
+        @keyframes tweezer-pulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.55); }
+          50% { box-shadow: 0 0 0 9px rgba(124, 58, 237, 0); }
+        }
+        .status { min-height: 18px; margin-top: 6px; color: #fbbf24; font-size: 12.5px; }
+        .status:empty { display: none; }
+      </style>
+      <div class="pop" role="dialog" aria-label="고른 곳 설명">
+        <div class="label"><span class="num"></span><span class="name"></span></div>
+        <textarea rows="3" placeholder="이 곳에 남길 설명 (없어도 담을 수 있어요)"></textarea>
+        <div class="chips"></div>
+        <div class="row">
+          <span class="hint">Enter 담기 · Shift+Enter 줄바꿈 · Esc 제외</span>
+          <button type="button" class="cancel"></button>
+          <button type="button" class="save"></button>
+          <button type="button" class="mic" aria-label="말로 설명하기">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
+          </button>
+        </div>
+        <div class="status" role="status" aria-live="polite"></div>
+      </div>`;
+    const pop = root.querySelector(".pop");
+    const field = root.querySelector("textarea");
+    const mic = root.querySelector(".mic");
+    const statusLine = root.querySelector(".status");
+    let listening = false;
+    const setListening = (on) => {
+      listening = on;
+      mic.classList.toggle("listening", on);
+      statusLine.textContent = on ? "말씀하세요…" : "";
+    };
+    const commit = () => {
+      entry.comment = field.value.trim();
+      send({ type: "payload:comment", id, comment: entry.comment });
+      closePopover();
+    };
+    const exclude = () => {
+      removePin(id);
+      send({ type: "payload:cancel", id });
+      closePopover();
+    };
+    root.querySelector(".num").textContent = entry.pin.textContent;
+    root.querySelector(".name").textContent = `${entry.pin.textContent}번 · ${formatElementLabel(entry.target)}`;
+    root.querySelector(".save").textContent = mode === "edit" ? "저장" : "담기";
+    root.querySelector(".cancel").textContent = "제외";
+    root.querySelector(".save").addEventListener("click", commit);
+    root.querySelector(".cancel").addEventListener("click", exclude);
+    mic.addEventListener("click", (event) => {
+      event.stopPropagation();
+      // The panel runs speech recognition and reports back with voice:text / voice:state.
+      if (listening) send({ type: "voice:stop", id });
+      else send({ type: "voice:start", id });
+    });
+    // Tapping a chip types the phrase for the user; the textarea keeps focus.
+    const chipWrap = root.querySelector(".chips");
+    for (const phrase of phrases) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.textContent = phrase;
+      chip.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const current = field.value;
+        field.value = !current || current.endsWith(" ") ? current + phrase : `${current} ${phrase}`;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus();
+      });
+      chipWrap.append(chip);
+    }
+    field.value = entry.comment;
+    field.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        commit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        exclude();
+      }
+    });
+    // Keep typed keys and clicks away from the page's own shortcuts and handlers.
+    for (const type of ["keydown", "pointerdown", "mousedown", "mouseup", "click", "keyup", "keypress", "input"]) {
+      root.addEventListener(type, (event) => event.stopPropagation());
+    }
+    const follow = () => {
+      const box = entry.target.getBoundingClientRect();
+      const width = pop.offsetWidth;
+      const height = pop.offsetHeight;
+      const left = Math.max(8, Math.min(box.left + box.width / 2 - width / 2, innerWidth - width - 8));
+      // The guide banner sits above; the box must slide below it instead of hiding under it.
+      const floor = banner ? banner.box.getBoundingClientRect().bottom + 10 : 8;
+      const above = box.top - height - 10;
+      const top = above >= floor ? above : Math.max(floor, Math.min(box.bottom + 10, innerHeight - height - 8));
+      Object.assign(pop.style, { left: `${left}px`, top: `${top}px` });
+    };
+    addEventListener("scroll", follow, true);
+    addEventListener("resize", follow);
+    document.documentElement.append(host);
+    popover = {
+      host,
+      follow,
+      id,
+      get listening() { return listening; },
+      applyVoiceText(text) {
+        // The panel sends the full accumulated text, so replace instead of appending.
+        field.value = text;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      applyVoiceState(state, message) {
+        if (state === "listening") return setListening(true);
+        if (state === "idle") return setListening(false);
+        if (state === "denied" || state === "error") {
+          setListening(false);
+          statusLine.textContent = message || (state === "denied" ? "마이크를 쓸 수 없어요. 키보드로 적어 주세요." : "말을 알아듣지 못했어요. 다시 시도해 주세요.");
+        }
+      },
+    };
+    follow();
+    field.focus();
+  };
+
+  // Fixed guide shown while picking; safe to call again on every startHover.
+  const removeBanner = () => {
+    if (!banner) return;
+    banner.host.remove();
+    banner = void 0;
+  };
+
+  const showBanner = () => {
+    if (banner?.host.isConnected) return;
+    removeBanner();
+    const host = document.createElement("div");
+    host.setAttribute("data-tweezer-ui", "");
+    Object.assign(host.style, { position: "fixed", top: "0", left: "0", width: "0", height: "0", zIndex: "2147483647" });
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); box-sizing: border-box; max-width: calc(100vw - 24px);
+          display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; background: #18181b; color: #fafafa;
+          border: 1px solid rgba(167, 139, 250, 0.55); border-radius: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+          font: 400 13px/1.4 system-ui, -apple-system, sans-serif; }
+        .texts { display: flex; flex-direction: column; gap: 2px; }
+        .main { font-size: 17px; font-weight: 700; color: #ffffff; white-space: nowrap; }
+        .sub { font-size: 12.5px; color: #c4b5fd; }
+        .close { flex: none; appearance: none; border: 0; width: 40px; height: 40px; padding: 0; border-radius: 999px; background: #27272a; color: #e4e4e7;
+          font: 700 16px/1 system-ui, sans-serif; cursor: pointer; }
+        .close:focus-visible { outline: 2px solid #7c3aed; }
+      </style>
+      <div class="banner" role="region" aria-label="고르기 안내">
+        <div class="texts">
+          <div class="main">고치고 싶은 곳을 클릭하세요</div>
+          <div class="sub">다 고르면 오른쪽 패널에서 '선택 완료'를 눌러 주세요 · Esc 키로 끄기</div>
+        </div>
+        <button type="button" class="close" aria-label="고르기 끄기">✕</button>
+      </div>`;
+    root.querySelector(".close").addEventListener("click", (event) => {
+      event.stopPropagation();
+      finishPick();
+    });
+    // The ✕ may keep focus after a click; Escape there must still end picking.
+    root.querySelector(".close").addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      finishPick();
+    });
+    for (const type of ["pointerdown", "mousedown", "mouseup", "click", "keyup", "keypress", "input"]) {
+      root.addEventListener(type, (event) => event.stopPropagation());
+    }
+    document.documentElement.append(host);
+    banner = { host, box: root.querySelector(".banner") };
+  };
+
+  // Small confirmation at the bottom; pointer-events are off everywhere so it never blocks clicks.
+  const removeToast = () => {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = 0;
+    }
+    if (!toast) return;
+    toast.host.remove();
+    toast = void 0;
+  };
+
+  const showToast = (index) => {
+    removeToast();
+    const host = document.createElement("div");
+    host.setAttribute("data-tweezer-ui", "");
+    Object.assign(host.style, { position: "fixed", top: "0", left: "0", width: "0", height: "0", zIndex: "2147483646", pointerEvents: "none" });
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); pointer-events: none; box-sizing: border-box;
+          max-width: calc(100vw - 24px); padding: 10px 16px; background: #18181b; color: #fafafa; text-align: center;
+          border: 1px solid rgba(167, 139, 250, 0.55); border-radius: 999px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+          font: 600 14px/1.4 system-ui, -apple-system, sans-serif; }
+      </style>
+      <div class="toast" role="status" aria-live="polite"></div>`;
+    root.querySelector(".toast").textContent = index > 1
+      ? `${index}번째로 담았어요. 계속 고르거나 오른쪽 패널에서 보내 주세요.`
+      : "담았어요! 계속 고르거나 오른쪽 패널에서 보내 주세요.";
+    document.documentElement.append(host);
+    toast = { host };
+    toastTimer = setTimeout(removeToast, 2500);
+  };
+
+  const stopHover = () => {
+    hover?.destroy();
+    hover = void 0;
+    removeEventListener("keydown", cancel, true);
+  };
+
+  const startHover = () => {
+    stopHover();
+    const marker = document.createElement("div");
+    marker.setAttribute("data-tweezer-ui", "");
+    Object.assign(marker.style, {
+      position: "fixed",
+      pointerEvents: "none",
+      zIndex: "2147483646",
+      border: "2px solid #7c3aed",
+      background: "rgba(124, 58, 237, 0.12)",
+      boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.7)",
+      borderRadius: "4px",
+      boxSizing: "border-box",
+      display: "none",
+      transition: "all 40ms ease-out",
+    });
+    marker.setAttribute("aria-hidden", "true");
+
+    const badge = document.createElement("div");
+    badge.setAttribute("data-tweezer-ui", "");
+    Object.assign(badge.style, {
+      position: "fixed",
+      pointerEvents: "none",
+      zIndex: "2147483647",
+      background: "#18181b",
+      color: "#fafafa",
+      fontFamily: "system-ui, -apple-system, sans-serif",
+      fontSize: "14px",
+      fontWeight: "600",
+      lineHeight: "1.3",
+      padding: "5px 10px",
+      borderRadius: "7px",
+      border: "1px solid rgba(167, 139, 250, 0.55)",
+      boxShadow: "0 4px 12px rgba(0, 0, 0, 0.28)",
+      whiteSpace: "nowrap",
+      display: "none",
+    });
+    badge.setAttribute("aria-hidden", "true");
+
+    document.documentElement.append(marker, badge);
+
+    const hide = () => {
+      marker.style.display = "none";
+      badge.style.display = "none";
+    };
+
+    const highlight = (event) => {
+      // While a pick's screenshot is in flight nothing of ours may appear.
+      if (pickPending) return hide();
+      if (isOwnUi(event.target) || !(event.target instanceof Element)) return hide();
+      const box = event.target.getBoundingClientRect();
+      Object.assign(marker.style, {
+        display: "block",
+        left: `${box.x}px`,
+        top: `${box.y}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      });
+      // Korean first for first-time users; the technical selector stays but comes second.
+      badge.textContent = `클릭해서 고르기 · ${formatElementLabel(event.target)} · ${Math.round(box.width)}×${Math.round(box.height)}`;
+      badge.style.display = "block";
+      const badgeHeight = badge.offsetHeight;
+      const top = box.y > badgeHeight + 8 ? box.y - badgeHeight - 6 : Math.min(innerHeight - badgeHeight - 6, box.bottom + 6);
+      const left = Math.max(6, Math.min(box.x, innerWidth - badge.offsetWidth - 6));
+      badge.style.top = `${top}px`;
+      badge.style.left = `${left}px`;
+    };
+
+    const choose = (event) => {
+      if (event.button !== 0 || !(event.target instanceof Element)) return;
+      if (isOwnUi(event.target)) {
+        // Clicking a numbered pin reopens that item's comment.
+        const pin = event.target.closest("[data-tweezer-pin]");
+        if (pin) openPopover(pin.getAttribute("data-tweezer-pin"), "edit");
+        return;
+      }
+      // A screenshot is being taken for the previous pick; stay hidden and ignore clicks until the reply.
+      if (pickPending) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const target = event.target;
+      const box = target.getBoundingClientRect();
+      const rawText = (target.innerText || target.getAttribute("aria-label") || target.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+      const selection = {
+        tag: target.localName,
+        selector: buildSelector(target),
+        text: rawText.slice(0, 140),
+        url: location.origin + location.pathname + (location.hash || ""),
+        page: location.origin + location.pathname,
+        page_title: (document.title || "").slice(0, 120),
+        rect: { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width },
+        viewport_rect: { x: box.x, y: box.y, height: box.height, width: box.width },
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+      if (recording) {
+        send({ type: "recording:action", action: { type: "click", tag: target.localName, name: selection.selector, page: selection.page } });
+      }
+      // The panel screenshots the page before replying, so every piece of Tweezer UI must be gone first.
+      closePopover();
+      hide();
+      pinLayer().style.display = "none";
+      pickPending = true;
+      sequence += 1;
+      const id = `${Date.now().toString(36)}${sequence}`;
+      send({ type: "payload:pick", id, selection }, (reply) => {
+        // Restore pins for both outcomes so a missing reply never leaves the page bare.
+        restorePins();
+        if (!reply?.ok) return;
+        addPin(id, target, reply.index);
+        // Picking may have ended while the panel was busy; pins stay, but no picker UI returns.
+        if (!picking) return;
+        openPopover(id, "new");
+        showToast(reply.index);
+      });
+    };
+
+    hover = {
+      destroy() {
+        marker.remove();
+        badge.remove();
+        removeEventListener("pointermove", highlight, true);
+        removeEventListener("click", choose, true);
+      },
+    };
+    addEventListener("pointermove", highlight, true);
+    addEventListener("click", choose, true);
+    addEventListener("keydown", cancel, true);
+  };
+
+  // Esc and the banner's ✕ both end picking the same way.
+  function finishPick() {
+    closePopover();
+    stopHover();
+    removeBanner();
+    removeToast();
+    restorePins();
+    picking = false;
+    send({ type: "pick:stopped" });
+  }
+
+  function cancel(event) {
+    if (event.key !== "Escape" || !hover || popover) return;
+    event.preventDefault();
+    finishPick();
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
-    if (message.type === "recording:on") { recording = true; reply({ ok: true }); return; }
-    if (message.type === "recording:off") { recording = false; reply({ ok: true }); return; }
-    if (message.type === "picker:select") {
-      cleanup();
-      const marker = document.createElement("div");
-      Object.assign(marker.style, {
-        position: "fixed",
-        pointerEvents: "none",
-        zIndex: "2147483646",
-        border: "2px solid #7c3aed",
-        background: "rgba(124, 58, 237, 0.12)",
-        boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.7)",
-        borderRadius: "4px",
-        boxSizing: "border-box",
-        display: "none",
-        transition: "all 40ms ease-out",
-      });
-      marker.setAttribute("aria-hidden", "true");
-
-      const badge = document.createElement("div");
-      Object.assign(badge.style, {
-        position: "fixed",
-        pointerEvents: "none",
-        zIndex: "2147483647",
-        background: "#18181b",
-        color: "#fafafa",
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: "11px",
-        lineHeight: "1.3",
-        padding: "3px 7px",
-        borderRadius: "6px",
-        border: "1px solid rgba(167, 139, 250, 0.55)",
-        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.28)",
-        whiteSpace: "nowrap",
-        display: "none",
-      });
-      badge.setAttribute("aria-hidden", "true");
-
-      document.documentElement.append(marker, badge);
-
-      const highlight = (event) => {
-        if (!(event.target instanceof Element)) return;
-        const box = event.target.getBoundingClientRect();
-        Object.assign(marker.style, {
-          display: "block",
-          left: `${box.x}px`,
-          top: `${box.y}px`,
-          width: `${box.width}px`,
-          height: `${box.height}px`,
-        });
-        badge.textContent = `${formatElementLabel(event.target)} · ${Math.round(box.width)}×${Math.round(box.height)}`;
-        badge.style.display = "block";
-        const badgeHeight = 24;
-        const top = box.y > badgeHeight + 8 ? box.y - badgeHeight - 6 : Math.min(innerHeight - badgeHeight - 6, box.bottom + 6);
-        const left = Math.max(6, Math.min(innerWidth - 240, box.x));
-        badge.style.top = `${top}px`;
-        badge.style.left = `${left}px`;
-      };
-
-      const choose = (event) => {
-        if (!(event.target instanceof Element)) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        const box = event.target.getBoundingClientRect();
-        const rawText = (event.target.innerText || event.target.getAttribute("aria-label") || event.target.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
-        const selection = {
-          tag: event.target.localName,
-          selector: buildSelector(event.target),
-          text: rawText.slice(0, 140),
-          url: location.origin + location.pathname + (location.hash || ""),
-          page: location.origin + location.pathname,
-          page_title: (document.title || "").slice(0, 120),
-          rect: { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width },
-          viewport_rect: { x: box.x, y: box.y, height: box.height, width: box.width },
-          viewport: { width: innerWidth, height: innerHeight },
-        };
-        if (recording) {
-          void chrome.runtime.sendMessage({
-            type: "recording:action",
-            action: { type: "click", tag: event.target.localName, name: selection.selector, page: selection.page },
-          }).catch(() => {});
-        }
-        cleanup();
-        void chrome.runtime.sendMessage({ type: "selection", selection }).catch(() => {});
-      };
-
-      picker = {
-        destroy() {
-          marker.remove();
-          badge.remove();
-          removeEventListener("pointermove", highlight, true);
-          removeEventListener("click", choose, true);
-        },
-      };
-      addEventListener("pointermove", highlight, true);
-      addEventListener("click", choose, true);
-      addEventListener("keydown", cancel, true);
+    if (message.type === "recording:on") {
+      recording = true;
+      includeValues = message.includeValues === true;
       reply({ ok: true });
-    } else if (message.type === "picker:off") {
-      cleanup();
+      return;
+    }
+    if (message.type === "recording:off") { recording = false; includeValues = false; reply({ ok: true }); return; }
+    if (message.type === "pick:start") {
+      picking = true;
+      // Panel-provided quick phrases for the comment box; an absent list keeps the previous ones.
+      if (Array.isArray(message.phrases)) phrases = message.phrases.map((item) => String(item).trim()).filter(Boolean).slice(0, 12);
+      startHover();
+      showBanner();
+      reply({ ok: true });
+    } else if (message.type === "pick:stop") {
+      picking = false;
+      stopHover();
+      closePopover();
+      removeBanner();
+      removeToast();
+      restorePins();
+      reply({ ok: true });
+    } else if (message.type === "voice:text") {
+      // Speech results belong to the open comment box only; stale ids are ignored.
+      if (popover && popover.id === message.id) popover.applyVoiceText(String(message.text ?? ""));
+    } else if (message.type === "voice:state") {
+      if (popover && popover.id === message.id) popover.applyVoiceState(message.state, message.message);
+    } else if (message.type === "payload:renumber") {
+      // Pins missing from the list belong to removed items.
+      for (const id of [...pins.keys()]) if (!message.ids.includes(id)) removePin(id);
+      message.ids.forEach((id, index) => {
+        const entry = pins.get(id);
+        if (!entry) return;
+        entry.pin.textContent = String(index + 1);
+        entry.pin.setAttribute("aria-label", `${index + 1}번 항목, 설명 고치기`);
+      });
+      // The layer may still be hidden from a pick whose reply never arrived.
+      restorePins();
+      reply({ ok: true });
+    } else if (message.type === "payload:clear") {
+      for (const id of [...pins.keys()]) removePin(id);
+      restorePins();
       reply({ ok: true });
     } else if (message.type === "capture:prepare") {
-      cleanup();
+      stopHover();
+      closePopover();
+      removeBanner();
+      removeToast();
+      pinLayer().style.display = "none";
       const areas = nestedScrollAreas();
       let target;
       if (rootHeight() <= innerHeight && rootWidth() <= innerWidth) {
@@ -229,6 +672,11 @@ if (!scope.tweezerController) {
         (restoring.target || document.documentElement).style.scrollBehavior = restoring.behavior;
         restoring = void 0;
       }
+      restorePins();
+      if (picking) {
+        startHover();
+        showBanner();
+      }
       reply({ ok: true });
     }
   });
@@ -238,17 +686,25 @@ if (!scope.tweezerController) {
     const field = event.target;
     const name = field.name || field.id || "";
     const sensitive = field instanceof HTMLInputElement && (field.type === "password" || /token|secret|credential|password/i.test(name));
-    void chrome.runtime.sendMessage({
-      type: "recording:action",
-      action: {
-        type: "input", tag: field.localName, name, length: field.value.length,
-        payload: sensitive ? "[redacted]" : field.value,
-      },
-    }).catch(() => {});
+    // Values leave the page only when includeValues is on; field shape (tag, name, length) always flows.
+    const action = { type: "input", tag: field.localName, name, length: field.value.length };
+    if (includeValues) action.payload = sensitive ? "[redacted]" : field.value;
+    send({ type: "recording:action", action });
   }, true);
 
+  let relayoutFrame = 0;
+  const scheduleRelayout = () => {
+    cancelAnimationFrame(relayoutFrame);
+    relayoutFrame = requestAnimationFrame(relayout);
+  };
+  addEventListener("scroll", scheduleRelayout, true);
+  addEventListener("resize", scheduleRelayout);
+
   addEventListener("pagehide", () => {
-    cleanup();
+    stopHover();
+    closePopover();
+    removeBanner();
+    removeToast();
     void chrome.runtime.sendMessage({ type: "page:clear" }).catch(() => {});
   }, { once: true });
 }

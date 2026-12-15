@@ -1,0 +1,64 @@
+/* Accessibility preferences applied by prefs.js through data attributes on <html>.
+   Plain CSS on purpose: it also works when loaded without the Tailwind pipeline.
+   The image editor (.ed-*) is left alone except for inherited font size. */
+
+/* --- Large text: bigger type and bigger targets, never wider than the 320px panel. --- */
+:root[data-large-text] { font-size: 118%; }
+:root[data-large-text] .btn { min-height: 3rem; font-size: 1.05rem; }
+/* Small buttons stay proportional but keep a 2.5rem hit area. */
+:root[data-large-text] .btn-xs,
+:root[data-large-text] .btn-sm { min-height: 2.5rem; font-size: 0.95rem; }
+:root[data-large-text] input:not([type="checkbox"]):not([type="radio"]):not(.ed-text),
+:root[data-large-text] textarea:not(.ed-text),
+:root[data-large-text] select { min-height: 3rem; }
+:root[data-large-text] .checkbox { min-width: 1.25rem; min-height: 1.25rem; }
+:root[data-large-text] .payload-item { padding: 0.75rem; }
+:root[data-large-text] .payload-thumb { flex-basis: 4.5rem; width: 4.5rem; height: 4.5rem; }
+:root[data-large-text] main h1 { font-size: 1.25rem; }
+
+/* --- High contrast: full-strength palette plus hard 2px control borders. --- */
+:root[data-high-contrast] { --surface: #ffffff; --ink: #000000; }
+:root[data-high-contrast] .btn,
+:root[data-high-contrast] .payload-thumb,
+:root[data-high-contrast] input,
+:root[data-high-contrast] select,
+:root[data-high-contrast] textarea:not(.ed-text) { border: 2px solid currentColor; }
+:root[data-high-contrast] .btn-primary { background: #5b21b6; border-color: #5b21b6; color: #ffffff; }
+:root[data-high-contrast] .btn-outline { color: inherit; border-color: currentColor; }
+:root[data-high-contrast] .badge-primary { background: #5b21b6; color: #ffffff; }
+:root[data-high-contrast] .payload-index { background: #5b21b6; color: #ffffff; }
+:root[data-high-contrast] .link-primary { color: #5b21b6; }
+:root[data-high-contrast] .step { border-color: currentColor; color: inherit; }
+
+/* Ghosted text (color-mix at 55-70%) becomes fully opaque. */
+:root[data-high-contrast] .hint,
+:root[data-high-contrast] .section-heading p,
+:root[data-high-contrast] .payload-comment.is-placeholder,
+:root[data-high-contrast] .payload-label,
+:root[data-high-contrast] .payload-remove { color: inherit; }
+:root[data-high-contrast] .text-base-content\/60,
+:root[data-high-contrast] .text-base-content\/65,
+:root[data-high-contrast] .text-base-content\/70,
+:root[data-high-contrast] .text-base-content\/75 { color: var(--ink); }
+:root[data-high-contrast] .opacity-60 { color: var(--ink); opacity: 1; }
+
+:root[data-high-contrast] button:focus-visible,
+:root[data-high-contrast] input:focus-visible,
+:root[data-high-contrast] select:focus-visible,
+:root[data-high-contrast] textarea:focus-visible { outline: 3px solid #5b21b6; outline-offset: 2px; }
+
+@media (prefers-color-scheme: dark) {
+  :root[data-high-contrast] { --surface: #000000; --ink: #ffffff; }
+  :root[data-high-contrast] .btn-primary { background: #5b21b6; border-color: #c4b5fd; color: #c4b5fd; }
+  :root[data-high-contrast] .badge-primary { background: #5b21b6; border-color: currentColor; color: #c4b5fd; }
+  :root[data-high-contrast] .link-primary { color: #c4b5fd; }
+  :root[data-high-contrast] button:focus-visible,
+  :root[data-high-contrast] input:focus-visible,
+  :root[data-high-contrast] select:focus-visible,
+  :root[data-high-contrast] textarea:focus-visible { outline-color: #c4b5fd; }
+}
+
+/* Respect the OS reduce-motion setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

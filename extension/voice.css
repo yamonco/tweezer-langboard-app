@@ -1,0 +1,15 @@
+/* Voice input: a round mic button beside a text field plus a hint line that keeps its height. */
+.voice-btn { display: grid; place-items: center; flex: 0 0 auto; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 999px; background: #7c3aed; color: #fff; cursor: pointer; }
+.voice-btn svg { width: 1.3rem; height: 1.3rem; pointer-events: none; }
+.voice-btn:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 45%, transparent); outline-offset: 3px; }
+.voice-btn:active { transform: scale(.95); }
+.voice-btn.is-listening { background: #6d28d9; animation: voice-pulse 1.2s ease-out infinite; }
+.voice-btn.is-denied { background: #a8a29e; cursor: not-allowed; }
+@keyframes voice-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, #7c3aed 55%, transparent); }
+  to { box-shadow: 0 0 0 .6rem transparent; }
+}
+.voice-hint { min-height: 1.15rem; margin: 0; color: color-mix(in srgb, currentColor 58%, transparent); font-size: .74rem; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) {
+  .voice-btn.is-listening { animation: none; }
+}

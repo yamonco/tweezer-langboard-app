@@ -1,1 +1,140 @@
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
+// Tweezer service worker. The default toolbar behavior toggles the side panel, so
+// an accidental second click would close it and lose unsent work; here the toolbar
+// click, a context menu entry, and a keyboard shortcut only ever open the panel.
+
+const MENU_ID = "tweezer-report";
+const MENU_TITLE = "Tweezer로 문의하기";
+const COMMAND_ID = "start-report";
+const AUTOSTART_KEY = "tweezer.autostart";
+const AUTOSTART_TTL_MS = 2 * 60 * 1000;
+
+const isFn = (value) => typeof value === "function";
+
+// install wires up every entry point against an API surface. `now` is injectable so
+// tests can pin time; a missing API is skipped instead of throwing.
+function install(chromeLike, { now = Date.now } = {}) {
+  // Runs on every service-worker start and again on install: turning the toggle off
+  // is what keeps a second toolbar click from closing the panel.
+  function keepPanelOpen() {
+    const setPanelBehavior = chromeLike?.sidePanel?.setPanelBehavior;
+    if (!isFn(setPanelBehavior)) return;
+    try {
+      Promise.resolve(setPanelBehavior.call(chromeLike.sidePanel, { openPanelOnActionClick: false })).catch(() => {});
+    } catch {
+      // A broken side panel API must never break worker startup.
+    }
+  }
+
+  // Menus survive service-worker restarts but not installs or browser restarts, so
+  // create eagerly and let Chrome report the duplicate id; the callback ignores it.
+  function ensureContextMenu() {
+    const create = chromeLike?.contextMenus?.create;
+    if (!isFn(create)) return;
+    create.call(chromeLike.contextMenus, { id: MENU_ID, title: MENU_TITLE, contexts: ["page"] }, () => {
+      void chromeLike?.runtime?.lastError;
+    });
+  }
+
+  // The panel reads and deletes this key after login to start picking on that tab.
+  function storeAutostart(tab) {
+    const session = chromeLike?.storage?.session;
+    if (!isFn(session?.set) || !tab) return Promise.resolve();
+    return Promise.resolve(session.set.call(session, {
+      [AUTOSTART_KEY]: { tabId: tab.id, windowId: tab.windowId, at: now() },
+    })).catch(() => {});
+  }
+
+  // Open with tabId first; when Chrome rejects it, fall back to the whole window.
+  async function openPanelForTab(tab) {
+    const sidePanel = chromeLike?.sidePanel;
+    if (!isFn(sidePanel?.open) || !tab) return;
+    try {
+      await sidePanel.open({ tabId: tab.id });
+    } catch {
+      try {
+        await sidePanel.open({ windowId: tab.windowId });
+      } catch {
+        // Nothing more we can do; the toolbar click still opens the panel.
+      }
+    }
+  }
+
+  // The open call must start synchronously inside the user-gesture event handler,
+  // so it is invoked before awaiting the storage write.
+  async function startReport(tab) {
+    if (!tab) return;
+    await Promise.all([openPanelForTab(tab), storeAutostart(tab)]);
+  }
+
+  // The action click is itself the user gesture Chrome requires for sidePanel.open,
+  // and it also grants activeTab for the panel's scripting and screenshots.
+  function onActionClicked(tab) {
+    const sidePanel = chromeLike?.sidePanel;
+    if (!isFn(sidePanel?.open) || !tab) return;
+    try {
+      Promise.resolve(sidePanel.open({ windowId: tab.windowId })).catch(() => {});
+    } catch {
+      // Never let a failed open break the click handler.
+    }
+  }
+
+  function onContextMenuClicked(info, tab) {
+    if (info?.menuItemId !== MENU_ID) return;
+    return startReport(tab);
+  }
+
+  async function onCommand(command) {
+    if (command !== COMMAND_ID) return;
+    const query = chromeLike?.tabs?.query;
+    if (!isFn(query)) return;
+    const [tab] = await Promise.resolve(query.call(chromeLike.tabs, { active: true, currentWindow: true })).catch(() => []);
+    return startReport(tab);
+  }
+
+  // A leftover autostart request must not auto-pick long after the user asked for it.
+  async function pruneAutostart() {
+    const session = chromeLike?.storage?.session;
+    if (!isFn(session?.get) || !isFn(session?.remove)) return;
+    const stored = await Promise.resolve(session.get.call(session, AUTOSTART_KEY)).catch(() => ({}));
+    const entry = stored?.[AUTOSTART_KEY];
+    if (!entry || typeof entry.at !== "number" || now() - entry.at > AUTOSTART_TTL_MS) {
+      await Promise.resolve(session.remove.call(session, AUTOSTART_KEY)).catch(() => {});
+    }
+  }
+
+  function onInstalled() {
+    keepPanelOpen();
+    ensureContextMenu();
+    return pruneAutostart();
+  }
+
+  function onStartup() {
+    return pruneAutostart();
+  }
+
+  // MV3 wakes the worker for an event only if its listener was registered during
+  // this first synchronous pass, so no awaits may happen before these lines.
+  if (isFn(chromeLike?.action?.onClicked?.addListener)) chromeLike.action.onClicked.addListener(onActionClicked);
+  if (isFn(chromeLike?.contextMenus?.onClicked?.addListener)) chromeLike.contextMenus.onClicked.addListener(onContextMenuClicked);
+  if (isFn(chromeLike?.commands?.onCommand?.addListener)) chromeLike.commands.onCommand.addListener(onCommand);
+  if (isFn(chromeLike?.runtime?.onInstalled?.addListener)) chromeLike.runtime.onInstalled.addListener(onInstalled);
+  if (isFn(chromeLike?.runtime?.onStartup?.addListener)) chromeLike.runtime.onStartup.addListener(onStartup);
+
+  // Re-run on every start: the panel toggle and the menu must never be missing.
+  keepPanelOpen();
+  ensureContextMenu();
+
+  return {
+    onInstalled,
+    onStartup,
+    onActionClicked,
+    onContextMenuClicked,
+    onCommand,
+    startReport,
+    pruneAutostart,
+    keepPanelOpen,
+    ensureContextMenu,
+  };
+}
+
+if (typeof globalThis.chrome !== "undefined" && globalThis.chrome) install(globalThis.chrome);

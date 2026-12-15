@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Tweezer",
-  "version": "0.2.0",
-  "description": "Select any page element, capture annotated screenshots or recordings, and create a Langboard card in seconds.",
+  "version": "0.4.0",
+  "description": "Pick page elements with comments, annotate them, and send them together as one Langboard card.",
   "permissions": [
     "activeTab",
+    "contextMenus",
     "scripting",
     "sidePanel",
     "identity",
@@ -19,6 +20,21 @@
   "action": {
     "default_title": "Tweezer"
   },
+  "commands": {
+    "start-report": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
+      "description": "Tweezer로 문의하기"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["setup.html", "setup.js", "setup.css"],
+      "matches": ["<all_urls>"]
+    }
+  ],
   "side_panel": {
     "default_path": "index.html"
   },
@@ -28,6 +44,6 @@
     "48": "icon-48.png",
     "128": "icon-128.png"
   },
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQkDgca2E0Bp/ZoyHGuoYLmTBxtFV0Qts/XwaOEu5g6gt/TcZgmJozgzSswkMaEFXRzZ3IqXhTLwIWf7iAZCFLaQ18kl2JEAMltnq3yFo9kGzIiFDnJhFXWG6EzQemh4Fc8K1CVYEfsVr4XOojCczObvYaONA7Th20U8bHmb14s72Tb44gwb3obN55CtzVesmW9a2H9XQEje5NM8x97hq5C0p+y1EOWrh0LvNRZQcYDZg6NFTVtP5AKtVF/1ht1GYOlEAQyjPxURo9jTy4LvvWFEDsqIPLoDZMUjJzw2cCIiXIqA3+AgZiFEjZiYP5y2h4EdU0VffyLc8xdYIn898wIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsHRKBS3oPzFBszMB31JhNq5uYt0vBAleb7tKrwGKs/ukD3uXPVVMZcbpHngx4wluNC6QmXkRjfKp9l4GocbDhBLCKeHGpG0y+c0+bHLmwI9gBNWk+yKg8PZ/VirUnM90I7+IECBC7lUOaoX+WNlaRf7fVIRVF/wFK3XL262m941vxxTPtVIgsyeOG9lF0x9o7AOVKK946U+ZfNNpCfbcBdLz7pfOER7yki6iTBONoaI3HRIqsx2oCoMLnzRT2BtClgYp1ctOLk4ogMhObfBDx1jQ+yEQE8IFJknTv7VTby/TnahB+WNmM7Yk/RV0+lMOdFK1KJpmkUIE981jTEoxUQIDAQAB",
   "minimum_chrome_version": "116"
 }

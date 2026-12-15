@@ -6,9 +6,10 @@ Tweezer is a browser projection of a Langboard app. It has no application server
 
 | Context | Owns | Boundary |
 | --- | --- | --- |
-| Page capture | Element selection, page metadata, viewport and full-page image capture | Chrome MV3 content script and capture module |
-| Feedback composer | Draft feedback, selected board, site-to-board memory, submission reconciliation | Side-panel UI and `LangboardSession` |
-| Langboard host | Identity, OAuth, board visibility, app approval, resource consent, card authority, attachment authority | Native OAuth and Langboard SDK contracts |
+| Page capture | Element selection, page metadata, viewport and full-page image capture, on-page comment box, interaction log | Chrome MV3 content script (`content.js`, `capture.js`) |
+| Feedback composer | Draft feedback, picked items, board choice, submission reconciliation, confirm-before-send sheet | Side-panel UI (`composer.js` plus flow modules `steps.js`, `chips.js`, `confirm-sheet.js`) |
+| Panel services | Voice dictation and read-back (`speech.js`), recording (`recorder.js`), draft auto-save (`persist.js`), preferences (`prefs.js`), tour/help (`onboarding.js`), server registry and setup links (`server.js`), plain wording (`friendly.js`) | Side-panel modules behind the composer |
+| Langboard host | Identity, OAuth, board visibility, app approval, resource consent, card authority, attachment authority | Native OAuth and Langboard SDK contracts (`langboard.js`) |
 
 The browser translates page language into the Langboard `element_feedback` card contract once in the composer. The host remains authoritative for authorization and durable state.
 
@@ -17,12 +18,13 @@ The browser translates page language into the Langboard `element_feedback` card 
 - **Board** means a Langboard project UID.
 - **Site resource** means a host-approved site resource UID selected for a board.
 - **App card** means a card created through the Langboard app connection contract.
-- **Current screen** means the viewport capture.
-- **Full page** means the stitched document capture.
+- **Pick** means one captured page element with its cropped screenshot, comment and metadata.
+- **Confirm sheet** means the pre-send recap listing every attachment.
 - **Site mapping** means a hostname-to-board UID suggestion stored in Chrome local storage.
+- **Setup link** means a `chrome-extension://…/setup.html#server=…` link built from an installed ID.
 
-OAuth access and app-connection credentials have separate owners. OAuth discovers boards and invokes native user actions. The app connection reads approved resources and creates app-owned cards. The panel keeps both credentials in memory only.
+OAuth access and app-connection credentials have separate owners. OAuth discovers boards and invokes native user actions. The app connection reads approved resources and creates app-owned cards. The panel keeps both credentials in memory only; the OAuth access token and unsent draft additionally mirror into session storage for recovery.
 
 ## Change ownership
 
-Page selection and capture changes belong in `extension/content.js` or `extension/capture.js`. Langboard protocol validation and retries belong in `extension/langboard.js`. Draft state and user-facing flow belong in `extension/composer.js`. Package metadata belongs in `manifest.json` and the package scripts. Cross-context behavior requires a focused contract test beside the owning module.
+Page selection, capture and interaction-log changes belong in `extension/content.js` or `extension/capture.js`. Langboard protocol validation and retries belong in `extension/langboard.js`. Draft state and user-facing flow belong in `extension/composer.js`; wording lives in `extension/friendly.js`, flow widgets beside it, panel services in their own modules. Entry points (toolbar, context menu, shortcut) belong in `extension/background.js`. Package metadata belongs to `manifest.json` and the package scripts. Cross-context behavior requires a focused contract test beside the owning module.

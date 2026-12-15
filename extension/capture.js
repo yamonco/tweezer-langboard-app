@@ -175,8 +175,78 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
   return result;
 }
 
+const toDataUrl = async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.byteLength; offset += 8192) {
+    binary += String.fromCharCode(...new Uint8Array(bytes, offset, Math.min(8192, bytes.byteLength - offset)));
+  }
+  return `data:${blob.type};base64,${btoa(binary)}`;
+};
+
+// A decoded screenshot. `viewport` is the CSS size it was taken at, so bitmap
+// pixels map back to element rectangles reported by the content script.
+async function decodeCapture(dataUrl, viewport) {
+  const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+  const source = { data_url: dataUrl, width: bitmap.width, height: bitmap.height, viewport };
+  bitmap.close();
+  return source;
+}
+
+const clampRect = (rect, source) => {
+  const x = Math.max(0, Math.floor(rect.x));
+  const y = Math.max(0, Math.floor(rect.y));
+  const width = Math.min(source.width, Math.ceil(rect.x + rect.width)) - x;
+  const height = Math.min(source.height, Math.ceil(rect.y + rect.height)) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+};
+
+// The picked element's viewport rectangle in bitmap pixels, grown by `pad` CSS px.
+function elementRect(selection, source, pad = 0) {
+  const rect = selection?.viewport_rect;
+  if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0 || !source.viewport?.width) return null;
+  const scale = source.width / source.viewport.width;
+  return { x: (rect.x - pad) * scale, y: (rect.y - pad) * scale, width: (rect.width + pad * 2) * scale, height: (rect.height + pad * 2) * scale };
+}
+
+function elementHighlight(selection, source) {
+  const rect = elementRect(selection, source);
+  return rect ? clampRect(rect, source) : null;
+}
+
+// The default image for a picked element: its surroundings, clamped to the screenshot.
+function elementCrop(selection, source, { pad = 24, min = 48 } = {}) {
+  const whole = { x: 0, y: 0, width: source.width, height: source.height };
+  const rect = elementRect(selection, source, pad);
+  const clipped = rect ? clampRect(rect, source) : null;
+  if (!clipped) return whole;
+  const width = Math.min(source.width, Math.max(min, clipped.width));
+  const height = Math.min(source.height, Math.max(min, clipped.height));
+  return { x: Math.min(clipped.x, source.width - width), y: Math.min(clipped.y, source.height - height), width, height };
+}
+
+async function cropImage(source, crop, highlight = null) {
+  const bitmap = await createImageBitmap(await (await fetch(source.data_url)).blob());
+  const canvas = new OffscreenCanvas(crop.width, crop.height);
+  const ctx = canvas.getContext("2d");
+  try {
+    ctx.drawImage(bitmap, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+  } finally {
+    bitmap.close();
+  }
+  // Stroke widths follow the capture scale so the frame looks the same on 1x and 2x screens.
+  const scale = source.viewport?.width ? source.width / source.viewport.width : 1;
+  if (highlight) drawHighlight(ctx, { ...highlight, x: highlight.x - crop.x, y: highlight.y - crop.y }, scale, scale);
+  return toDataUrl(await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 }));
+}
+
 export {
   captureFailure,
   capturePage,
+  cropImage,
+  decodeCapture,
   digest,
+  drawHighlight,
+  elementCrop,
+  elementHighlight,
 };

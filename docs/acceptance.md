@@ -11,11 +11,25 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - Purple cursor store icon.
 - Public GitHub release asset.
 
+## Extension gates
+
+- `node --test extension/*.test.js`, `npm run build:extension`, `python3 scripts/package_extension.py`, `python3 scripts/validate_package.py` all pass from a clean tree.
+- The store ZIP has no manifest `key`; the unpacked build keeps it and shows its own ID.
+- The context menu entry, toolbar click and Ctrl/Cmd+Shift+Y open the panel and never close it on a second click; the toolbar click never closes the panel by accident.
+- 큰 글씨 and 진하게 modes persist across panel reloads; sound cues and voice read-back follow their preferences.
+
 ## Host gates
 
 - Langboard administrator installs and approves the release package.
 - A board administrator grants the declared capabilities and selects a `site` resource.
 - The MV3 extension completes native OAuth PKCE and board discovery through the selected Langboard host.
-- The extension's selected-element workflow calls the approved native card command.
-- Current-screen and full-page evidence use the signed-in user’s native attachment action with current card update permission. Verify both files open from the app-owned card.
-- Acceptance in the designated Windows QA Chrome profile must prove one created card, duplicate-safe retry, expired-session recovery, and both evidence receipts using the deployed host and its actual permissions.
+- Acceptance in the designated Windows QA Chrome profile must prove: two elements picked on one page (each producing one cropped, annotated JPEG attachment), one comment entered by voice dictation, the confirm-before-send sheet listing every attachment before submission, one created card whose description lists both picks with their comments and selectors plus the environment block, and duplicate-safe retry with expired-session recovery.
+
+## New-flow gates
+
+- The confirm sheet can be switched off in preferences; the default is on.
+- "내가 보낸 문의" shows the card status in plain words; the completion screen shows the card link honoring the administrator-provided UI origin.
+- A follow-up note appends a dated entry to the last card when the host supports description updates, and reports the feature as unavailable when it does not.
+- The optional screen recording is a compact WebM (≤60 s, ≤4 MB) with a storyboard JPEG; the interaction log contains field names and lengths only unless the typed-values opt-in is on, and sensitive fields are always redacted.
+- Draft auto-save restores picks and typed text after the panel closes; session storage clears when Chrome closes.
+- A self-hosted setup link (`chrome-extension://…/setup.html#server=…&ui=…&help=…`) opens the setup page, passes the 서버 확인 discovery check for a valid https server, and rejects non-https or non-Langboard addresses.

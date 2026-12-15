@@ -1,10 +1,18 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { apiOrigin, deriveUiOrigin } from "./origins.js";
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
 const appName = "Tweezer";
-const appVersion = "0.2.0";
+const appVersion = "0.4.0";
 const oauthPath = "/mcp/oauth";
+// Mirrors the Langboard replace_card_description input bound.
+const descriptionLimit = 32000;
+const noteLimit = 4000;
+// The server rejects plain ValueError messages (mask_error_details), so size
+// rejections are recognized from every wording the transport may surface.
+const sizeRejectionPattern = /413|too\s*large|exceeds|max(?:imum)?[^.;]{0,40}bytes|message length|request entity too large/i;
+const typeRejectionPattern = /unsupported\s+(type|format|media|file)|media\s*type|mime(?:\s*type)?|file\s*type|format\s+is\s+not\s+supported|invalid\s+file/i;
 export const TWEEZER_CARD_PRESENTATION = Object.freeze({
   version: 1,
   key: "app.tweezer.element_feedback",
@@ -19,74 +27,110 @@ export function isNativeUid(value) {
 }
 
 export class LangboardError extends Error {
-  constructor(message, { status = 0, code = "langboard_error", cause } = {}) {
+  constructor(message, { status = 0, code = "langboard_error", cause, detail } = {}) {
     super(message);
     this.name = "LangboardError";
     this.status = status;
     this.code = code;
+    this.detail = detail;
     if (cause) this.cause = cause;
   }
 }
 
-export function normalizeApiAddress(address) {
-  return String(address ?? "").trim().replace(/^\/+?(?=https?:\/\/)/i, "");
+// Address helpers stay apart from the SDK so light pages can bundle them alone.
+export { apiOrigin, deriveUiOrigin, normalizeApiAddress } from "./origins.js";
+
+/**
+ * Card link for the Langboard web UI. Self-hosted hosts expose their real UI
+ * origin through project identity/card records (`PUBLIC_UI_URL`); until the
+ * caller has one, fall back to the api-* prefix convention.
+ */
+export function cardUrl({ apiOrigin: apiOriginValue, uiOrigin = "", board, card } = {}) {
+  const base = String(uiOrigin || deriveUiOrigin(apiOriginValue) || "").replace(/\/+$/, "");
+  if (!base) throw new LangboardError("An API or UI origin is required for a card link.", { code: "invalid_origin" });
+  return `${base}/board/${requireUid(board, "Board")}/${requireUid(card, "Card")}`;
 }
 
-export function apiOrigin(address) {
-  let url;
-  try {
-    url = new URL(normalizeApiAddress(address));
-  } catch {
-    throw new Error("Enter an HTTPS origin such as https://api-langboard.yamon.io.");
-  }
-  if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("Enter an HTTPS origin such as https://api-langboard.yamon.io.");
-  }
-  return url.origin;
+const applicationScope = "mcp:access";
+
+/**
+ * Pick the scope set a Langboard host can grant. Hosts that advertise the
+ * Langboard application scope keep asking for it alone. Hosts configured with
+ * plain OIDC scopes reject `mcp:access` at client registration, so ask for
+ * every scope they advertise: discovery never says which scopes the MCP
+ * surface requires, and a token only carries requested scopes. `offline_access`
+ * is left out because Tweezer never refreshes a token.
+ */
+export function oauthScope(metadata) {
+  const supported = (Array.isArray(metadata?.scopes_supported) ? metadata.scopes_supported : [])
+    .filter((scope) => typeof scope === "string" && scope.trim());
+  if (!supported.length) throw new LangboardError("The Langboard OAuth discovery response is incompatible.", { code: "oauth_contract" });
+  if (supported.includes(applicationScope)) return applicationScope;
+  const usable = supported.filter((scope) => scope !== "offline_access");
+  return [...new Set(usable.length ? usable : supported)].join(" ");
 }
 
-export function deriveUiOrigin(apiOriginValue) {
-  try {
-    const url = new URL(apiOriginValue);
-    if (url.hostname.startsWith("api-")) {
-      url.hostname = url.hostname.slice(4);
-    } else if (url.hostname.startsWith("api.")) {
-      url.hostname = url.hostname.slice(4);
-    }
-    return url.origin;
-  } catch {
-    return apiOriginValue;
+const elementLines = (selection) => {
+  const lines = [];
+  const pageUrl = selection.url || selection.page || "";
+  if (pageUrl) lines.push(`- **페이지**: ${pageUrl}`);
+  if (selection.page_title) lines.push(`- **문서 제목**: ${selection.page_title}`);
+  if (selection.selector) lines.push(`- **CSS 선택자**: \`${selection.selector}\``);
+  else if (selection.tag && selection.tag !== "page") lines.push(`- **요소**: \`${selection.tag}\``);
+  if (selection.rect && Number.isFinite(selection.rect.width) && Number.isFinite(selection.rect.height)) {
+    const w = Math.round(selection.rect.width);
+    const h = Math.round(selection.rect.height);
+    const x = Math.round(selection.rect.x ?? 0);
+    const y = Math.round(selection.rect.y ?? 0);
+    lines.push(`- **위치 / 크기**: (${x}, ${y}) · ${w}×${h}px`);
   }
-}
+  if (selection.viewport && Number.isFinite(selection.viewport.width) && Number.isFinite(selection.viewport.height)) {
+    lines.push(`- **뷰포트**: ${Math.round(selection.viewport.width)}×${Math.round(selection.viewport.height)}px`);
+  }
+  return lines;
+};
 
-export function formatFeedbackMarkdown({ feedback = "", selection = null, actions = [], recording = null } = {}) {
+const quote = (text) => text.split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n\n");
+
+const environmentLines = (environment) => {
+  if (!environment || typeof environment !== "object") return [];
+  const viewport = environment.viewport;
+  const viewportText = viewport && typeof viewport === "object" && Number.isFinite(viewport.width) && Number.isFinite(viewport.height)
+    ? `${Math.round(viewport.width)}×${Math.round(viewport.height)}px`
+    : String(viewport ?? "").trim();
+  return [
+    ["브라우저", environment.browser],
+    ["플랫폼", environment.platform],
+    ["화면", viewportText],
+    ["언어", environment.language],
+  ]
+    .filter(([, value]) => typeof value === "string" && value.trim())
+    .map(([label, value]) => `- **${label}**: ${value.trim()}`);
+};
+
+/**
+ * Describe a card built from a payload: one section per picked element, in the
+ * order the items were attached, each with its comment and attachment name.
+ */
+export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null } = {}) {
   const parts = [];
   const trimmed = String(feedback ?? "").trim();
   if (trimmed) {
     parts.push(trimmed);
   }
-  if (selection && typeof selection === "object") {
-    const lines = ["### 대상 요소"];
-    const pageUrl = selection.url || selection.page || "";
-    if (pageUrl) lines.push(`- **페이지**: ${pageUrl}`);
-    if (selection.page_title) lines.push(`- **문서 제목**: ${selection.page_title}`);
-    if (selection.tag) lines.push(`- **요소**: \`<${selection.tag}>\``);
-    if (selection.selector) lines.push(`- **CSS 선택자**: \`${selection.selector}\``);
-    if (selection.text) {
-      const preview = String(selection.text).replace(/\s+/g, " ").trim().slice(0, 140);
-      if (preview) lines.push(`- **텍스트**: ${preview}`);
-    }
-    if (selection.rect && Number.isFinite(selection.rect.width) && Number.isFinite(selection.rect.height)) {
-      const w = Math.round(selection.rect.width);
-      const h = Math.round(selection.rect.height);
-      const x = Math.round(selection.rect.x ?? 0);
-      const y = Math.round(selection.rect.y ?? 0);
-      lines.push(`- **위치 / 크기**: (${x}, ${y}) · ${w}×${h}px`);
-    }
-    if (selection.viewport && Number.isFinite(selection.viewport.width) && Number.isFinite(selection.viewport.height)) {
-      lines.push(`- **뷰포트**: ${Math.round(selection.viewport.width)}×${Math.round(selection.viewport.height)}px`);
-    }
-    parts.push(lines.join("\n"));
+  if (Array.isArray(items) && items.length > 0) {
+    const blocks = items.map(({ selection = {}, comment = "", attachment = "" } = {}, index) => {
+      const preview = String(selection.text ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+      const title = selection.tag === "page" ? "현재 화면" : `\`<${selection.tag ?? "요소"}>\`${preview ? ` ${preview}` : ""}`;
+      const note = String(comment ?? "").trim();
+      return [
+        `#### ${index + 1}. ${title}`,
+        note ? quote(note) : "> _의견 없음_",
+        ...elementLines(selection),
+        ...(attachment ? [`- **첨부**: \`${attachment}\``] : []),
+      ].join("\n\n");
+    });
+    parts.push([`### 선택한 요소 ${items.length}개`, ...blocks].join("\n\n"));
   }
   if (recording && Number.isFinite(recording.duration_ms)) {
     const seconds = (recording.duration_ms / 1000).toFixed(1);
@@ -95,12 +139,18 @@ export function formatFeedbackMarkdown({ feedback = "", selection = null, action
   if (Array.isArray(actions) && actions.length > 0) {
     const recent = actions.slice(-25).map((item) => {
       const time = item.at ? String(item.at).slice(11, 19) : "";
-      const detail = [item.tag ? `<${item.tag}>` : "", item.name || "", item.payload ? `"${String(item.payload).slice(0, 60)}"` : ""]
+      // Presence, not truthiness: typed values such as false or 0 still render.
+      const typed = item.payload === undefined || item.payload === null ? "" : `"${String(item.payload).slice(0, 60)}"`;
+      const detail = [item.tag ? `<${item.tag}>` : "", item.name || "", typed]
         .filter(Boolean)
         .join(" ");
       return `- \`${time}\` **${item.type || "event"}**${detail ? ` — ${detail}` : ""}`;
     });
     parts.push(["### 사용자 흐름 로그", ...recent].join("\n"));
+  }
+  const environment = environmentLines(env);
+  if (environment.length > 0) {
+    parts.push(["### 환경", ...environment].join("\n"));
   }
   return parts.join("\n\n").trim() || "Tweezer에서 캡처한 피드백입니다.";
 }
@@ -157,16 +207,37 @@ async function connectMcpClient(origin, accessToken) {
   }
 }
 
-export async function connectLangboard(origin) {
+/**
+ * Fetch and validate the OAuth discovery document of a Langboard host.
+ * A host that does not name this origin's issuer and endpoints fails the
+ * contract check; transport problems fail as unreachable.
+ */
+export async function discoverMetadata(origin, { fetchImpl = fetch, signal } = {}) {
   const base = origin + oauthPath;
-  const metadata = await request(origin + "/.well-known/oauth-authorization-server" + oauthPath);
-  if (metadata.issuer !== base || metadata.registration_endpoint !== base + "/register"
-      || metadata.authorization_endpoint !== base + "/authorize" || metadata.token_endpoint !== base + "/token"
-      || !metadata.scopes_supported?.includes("mcp:access")) {
+  let response;
+  try {
+    response = await fetchImpl(origin + "/.well-known/oauth-authorization-server" + oauthPath, {
+      redirect: "error", credentials: "omit", signal: signal ?? AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    throw new LangboardError("Langboard could not be reached.", { code: "unreachable", cause: error });
+  }
+  let metadata;
+  try { metadata = await response.json(); } catch (error) {
+    throw new LangboardError("Langboard OAuth discovery did not return JSON.", { code: "unreachable", cause: error });
+  }
+  if (metadata?.issuer !== base || metadata.registration_endpoint !== base + "/register"
+      || metadata.authorization_endpoint !== base + "/authorize" || metadata.token_endpoint !== base + "/token") {
     throw new LangboardError("The Langboard OAuth discovery response is incompatible.", { code: "oauth_contract" });
   }
+  return metadata;
+}
+
+export async function connectLangboard(origin) {
+  const base = origin + oauthPath;
+  const metadata = await discoverMetadata(origin);
   const redirect = chrome.identity.getRedirectURL("callback");
-  const scope = "mcp:access";
+  const scope = oauthScope(metadata);
   const registration = await request(metadata.registration_endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ client_name: appName, redirect_uris: [redirect], token_endpoint_auth_method: "none",
@@ -217,9 +288,100 @@ export async function call(client, name, args) {
     throw new LangboardError(authFailure
       ? "Your Langboard session expired or no longer has this permission. Sign in again."
       : `Langboard rejected ${name}. Check your board permissions or sign in again.`,
-    { code: authFailure ? "auth_expired" : "native_command_rejected", status: authFailure ? 401 : 0 });
+    { code: authFailure ? "auth_expired" : "native_command_rejected", status: authFailure ? 401 : 0, detail: text });
   }
   return result.structuredContent ?? JSON.parse(result.content.find((item) => item.type === "text")?.text ?? "null");
+}
+
+function attachmentRejection(text) {
+  if (sizeRejectionPattern.test(text)) {
+    return new LangboardError("Langboard rejected the attachment: the file exceeds the server's upload limit.", { code: "too_large" });
+  }
+  if (typeRejectionPattern.test(text)) {
+    return new LangboardError("Langboard rejected the attachment: the file type is not supported.", { code: "unsupported_type" });
+  }
+  return null;
+}
+
+/**
+ * update_card for attachments, with upload-specific rejection codes the panel
+ * can translate (size limit vs. media type). Everything else behaves exactly
+ * like call().
+ */
+async function callAttachmentTool(client, name, args) {
+  return unwrapAttachmentResult(name, await rawAttachmentCall(client, name, args));
+}
+
+async function rawAttachmentCall(client, name, args) {
+  let result;
+  try {
+    result = await client.callTool({ name, arguments: args });
+  } catch (error) {
+    const status = Number(error?.status ?? error?.cause?.status ?? 0);
+    if (status === 401 || status === 403) {
+      throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { status, code: "auth_expired", cause: error });
+    }
+    throw attachmentRejection(`${status} ${error?.message ?? ""}`) ?? error;
+  }
+  return result;
+}
+
+function unwrapAttachmentResult(name, result) {
+  if (result.isError) {
+    const text = result.content?.find((item) => item.type === "text")?.text ?? "";
+    if (/401|403|unauthori[sz]ed|forbidden|expired/i.test(text)) {
+      throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { code: "auth_expired", status: 401 });
+    }
+    throw attachmentRejection(text)
+      ?? new LangboardError(`Langboard rejected ${name}. Check your board permissions or sign in again.`, { code: "native_command_rejected", detail: text });
+  }
+  return result.structuredContent ?? JSON.parse(result.content.find((item) => item.type === "text")?.text ?? "null");
+}
+
+// Upload request UUIDs are remembered per filename: once a host requires
+// request_uid, retries of the same logical upload must replay one stable
+// identity (the server treats a reused id with other content as a conflict).
+const uploadRequestIds = new Map();
+const uploadRequestIdLimit = 200;
+
+function uploadRequestId(filename) {
+  let id = uploadRequestIds.get(filename);
+  if (!id) {
+    id = crypto.randomUUID();
+    if (uploadRequestIds.size >= uploadRequestIdLimit) uploadRequestIds.delete(uploadRequestIds.keys().next().value);
+    uploadRequestIds.set(filename, id);
+  }
+  return id;
+}
+
+// The server bounds one description fragment at 8000 chars; 8 pages cover the
+// 32000-character replace limit without an unbounded loop.
+const descriptionPageLimit = 8;
+
+/**
+ * Read the full card description with its content revision, the token the
+ * server requires before replacing a body. Returns null when the host does
+ * not expose a revision-bound description at all.
+ */
+async function readCardDescription(client, board, card) {
+  const bundle = await call(client, "get_card_bundle", { project_uid: board, card_uid: card, include: ["description"] });
+  const description = bundle?.card?.core?.description ?? bundle?.card?.description;
+  if (!description || typeof description.revision !== "string" || !/^[0-9a-fA-F]{64}$/.test(description.revision)) return null;
+  let content = typeof description.content === "string" ? description.content : "";
+  let cursor = typeof description.next_cursor === "string" && description.next_cursor ? description.next_cursor : null;
+  let pages = 0;
+  while (cursor && pages < descriptionPageLimit) {
+    const page = await call(client, "get_card_bundle", { project_uid: board, card_uid: card, section_cursor: cursor });
+    const fragment = page?.continuation?.text;
+    if (!fragment || typeof fragment.content !== "string") {
+      throw new LangboardError("Langboard returned an incomplete card description.", { code: "invalid_card" });
+    }
+    content += fragment.content;
+    cursor = typeof fragment.next_cursor === "string" && fragment.next_cursor ? fragment.next_cursor : null;
+    pages += 1;
+  }
+  if (cursor) throw new LangboardError("The card description is too long to append to safely.", { code: "description_too_long" });
+  return { content, revision: description.revision };
 }
 
 /**
@@ -320,12 +482,60 @@ export class LangboardSession {
     });
   }
 
-  async uploadAttachment(board, card, filename, fileDataBase64) {
+  async uploadAttachment(board, card, filename, fileDataBase64, { requestUuid } = {}) {
     requireUid(board, "Board");
     requireUid(card, "Card");
     if (!filename || typeof filename !== "string" || !fileDataBase64 || typeof fileDataBase64 !== "string") throw new LangboardError("Attachment filename and data are required.", { code: "invalid_attachment" });
-    return call(this.client, "update_card", { project_uid: board, card_uid: card,
-      change: { action: "attachment_upload", filename, file_data_base64: fileDataBase64 } });
+    const args = { project_uid: board, card_uid: card,
+      change: { action: "attachment_upload", filename, file_data_base64: fileDataBase64 } };
+    const first = await rawAttachmentCall(this.client, "update_card", args);
+    const text = first.isError ? first.content?.find((item) => item.type === "text")?.text ?? "" : "";
+    if (first.isError && /request_uid/i.test(text)) {
+      // Newer hosts require an idempotent request_uid. That validation reject
+      // never dispatched, so exactly one retry with a stable identity is safe.
+      args.change.request_uid = requestUuid || uploadRequestId(filename);
+      return callAttachmentTool(this.client, "update_card", args);
+    }
+    return unwrapAttachmentResult("update_card", first);
+  }
+
+  /**
+   * Append a dated "추가 설명" block to a card description. Langboard has no
+   * append action; the note goes through revision-bound full replacement, so
+   * the current body is read back first and the write carries the reviewed
+   * revision. A lost race surfaces as "conflict"; the caller decides whether
+   * to read and retry.
+   */
+  async appendCardNote(board, card, note) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    const text = String(note ?? "").trim();
+    if (!text || text.length > noteLimit) {
+      throw new LangboardError("A note between 1 and 4000 characters is required.", { code: "invalid_note" });
+    }
+    const current = await readCardDescription(this.client, board, card);
+    if (current === null) {
+      throw new LangboardError("This Langboard host does not expose revision-bound description updates.", { code: "unsupported" });
+    }
+    const block = `\n\n## 추가 설명 (${new Date().toISOString().slice(0, 10)})\n\n${text}`;
+    if (current.content.length + block.length > descriptionLimit) {
+      throw new LangboardError("Appending would exceed the server's 32000-character card description limit.", { code: "description_too_long" });
+    }
+    try {
+      return await call(this.client, "update_card", {
+        project_uid: board, card_uid: card,
+        change: { action: "description_replace", description: current.content + block, expected_revision: current.revision },
+      });
+    } catch (error) {
+      const detail = String(error?.detail ?? "");
+      if (error instanceof LangboardError && /input should be|unknown action|unexpected keyword|unsupported|not a valid/i.test(detail)) {
+        throw new LangboardError("This Langboard host does not support description updates through update_card.", { code: "unsupported", cause: error });
+      }
+      if (error instanceof LangboardError && /revision|changed after review|conflict/i.test(detail)) {
+        throw new LangboardError("The card changed while the note was being appended. Review and try again.", { code: "conflict", cause: error });
+      }
+      throw error;
+    }
   }
 
   async listAttachments(board, card) {

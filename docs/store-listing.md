@@ -1,0 +1,156 @@
+# Chrome Web Store listing — Tweezer 0.4.0
+
+Ready-to-paste material for the existing public item
+`ipfidfcpmmjbeeejfiidbalbaholffio`
+(https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
+Listing language 한국어, category 워크플로 및 계획. The store package is
+`dist/tweezer-chrome-0.4.0-store.zip` (no manifest key — the store keeps the
+existing ID). Only claim what the code does; see the facts in
+[security](security.md).
+
+## 1. Summary (manifest description, max 132 characters)
+
+Korean (70 chars):
+
+> 웹 페이지에서 고칠 곳을 클릭해 담고, 말로 설명하고, 확인 후 LangBoard 카드로 보내는 어르신 친화적 문제 보고 도구
+
+English (123 chars, for an English locale variant):
+
+> Pick the problem spot on a page, describe it by voice or text, and send it as a LangBoard card after a simple confirmation.
+
+## 2. Detailed description (max 16,000 characters)
+
+### Korean (기본)
+
+**웹 페이지의 문제, 딱 세 단계로 보내세요**
+
+1. **고르기** — 페이지에서 고치고 싶은 곳을 클릭하세요. 보라색 테두리가 보이는 부분이 사진으로 담겨요.
+2. **설명하기** — 마이크 버튼을 누르고 말하거나, 글로 적거나, 자주 쓰는 말 버튼을 눌러요.
+3. **보내기** — 무엇을 보내는지 한눈에 확인하고 보내기만 누르면 끝!
+
+**이런 분들을 위해 만들었어요**
+
+- 컴퓨터가 익숙하지 않은 어르신 사용자
+- 글자 입력이 어려워 말로 설명하고 싶은 분
+- 관리자에게 웹 화면 문제를 자주 알려야 하는 분
+
+**주요 기능**
+
+- **말로 설명**: 페이지 위 의견 입력창과 화면의 마이크 버튼으로 말하면 글이 써져요. 상태 메시지를 소리로 읽어 주는 기능도 있어요. 음성 인식은 Chrome 자체 기능을 사용하며, 사용할 때만 마이크가 필요해요.
+- **자주 쓰는 말**: "여기가 잘 안 보여요" 같은 문장을 한 번 눌러 넣을 수 있어요.
+- **제목 자동 완성**: 페이지와 첫 의견을 바탕으로 카드 제목을 먼저 만들어 드려요. 안 적어도 돼요.
+- **보내기 전 확인**: 사진, 의견, 페이지 주소, (선택한) 화면 녹화가 무엇인지 보내기 전에 모두 보여 줘요.
+- **보냈어요 확인**: 보내면 카드 링크가 바로 보이고, '내가 보낸 문의'에서 상태를 쉬운 말로 알려 줘요 (접수됐어요 / 처리 중이에요 / 끝났어요).
+- **자동 저장**: 실수로 패널을 닫아도 담은 사진과 적은 글이 남아 있어요.
+- **화면 녹화 (선택)**: 문제 상황을 최대 60초, 4MB 크기의 압축 WebM으로 담아 함께 보낼 수 있어요. 기본 설정으로는 입력한 글자 내용은 기록하지 않아요.
+- **한 번에 시작**: 오른쪽 클릭 메뉴 "Tweezer로 문의하기" 또는 단축키(Ctrl/Cmd+Shift+Y)를 누르면 바로 고르기로 시작해요.
+- **큰 글씨 · 진하게 · 소리 신호**: 환경 설정에서 언제든 켜고 끌 수 있어요. 버튼과 글자는 크고 단순해요.
+
+**어디로 보내요?**
+
+보고 내용은 사용자가 연결한 LangBoard 서버로만 보내집니다. 기본 주소는 https://api-langboard.yamon.io 이며, 조직이 자체 서버를 쓰면 그 주소로 보내세요. Tweezer는 그 외 어디에도 데이터를 전송하지 않습니다. 로그인 토큰과 임시 저장 내용은 브라우저 안에만 있고 Chrome을 닫으면 지워집니다.
+
+**자체 서버 설치 (셀프 호스팅)**
+
+LangBoard를 직접 운영하는 조직은 아래 주소 형식의 설치 링크를 사용자에게 보내 주세요. 사용자는 링크를 눌러 서버 주소를 확인(서버 확인)만 하면 시작할 수 있습니다.
+
+> chrome-extension://ipfidfcpmmjbeeejfiidbalbaholffio/setup.html#server=https://api.example.com&ui=https://board.example.com&help=1600-1234
+
+`server`는 LangBoard API HTTPS 주소, `ui`는 카드 링크가 열릴 LangBoard 웹 주소(선택), `help`는 패널에 표시할 도움말 전화번호(선택)입니다. https 주소만 받습니다.
+
+**개인정보**
+
+배경에서 수집하는 것은 없습니다. 여러분이 담기·녹화·마이크를 눌렀을 때만 담고, 확인 화면에 보인 것만 보냅니다. 광고·분석·추적 코드는 없습니다. 개인정보 처리 방침: https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md
+
+**관리자에게**
+
+보드 연결, 권한 부여, 배포(설치 링크·QR·이메일) 방법은 저장소의 README를 참고하세요: https://github.com/yamonco/tweezer-langboard-app
+
+### English (for the English listing locale)
+
+**Report a web page problem in three steps**
+
+1. **Pick** — click the spot on the page that needs fixing; it is captured as a screenshot.
+2. **Describe** — dictate with the microphone, type, or tap a ready-made phrase.
+3. **Send** — check the confirmation sheet that shows exactly what goes out, then press Send.
+
+Tweezer is built for elderly, non-technical users: large-text and high-contrast modes, big buttons, plain-Korean messages, an optional voice read-back of status messages, and a first-use tour. The big button always leads to the next step.
+
+Highlights: voice dictation (Chrome's built-in speech service; microphone is only needed when you use it), quick phrase chips, an auto-suggested card title, reassuring "sent" screen with the card link, "my recent requests" status in plain words, auto-save of picks and typed text if the panel closes, optional screen recording (compact WebM, max 60 s / 4 MB; typed values are not recorded unless you opt in), right-click menu and Ctrl/Cmd+Shift+Y shortcut to start immediately, and environment info (browser, OS, screen size, language) attached to every report.
+
+**Where it goes**: reports are sent only to the LangBoard server the user connected — the publisher's default (https://api-langboard.yamon.io) or an organization's self-hosted server. Tweezer transmits nothing anywhere else. The sign-in token and the unsent draft stay in the browser's session storage and clear when Chrome closes.
+
+**Self-hosting**: distribute this setup link to your users; they press it and confirm the server address, no typing needed. Parameters: `server` (LangBoard API HTTPS origin, required), `ui` (web-UI origin used for card links, optional), `help` (help phone number shown in the panel, optional); https only.
+
+> chrome-extension://ipfidfcpmmjbeeejfiidbalbaholffio/setup.html#server=https://api.example.com&ui=https://board.example.com&help=1600-1234
+
+**Privacy**: nothing is collected in the background; only what you capture and confirm is sent, and only to your connected server. No analytics, ads, or trackers. Privacy policy: https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md
+
+**Administrators**: see the repository README (https://github.com/yamonco/tweezer-langboard-app) for server requirements, board grants, and distribution via setup links, QR codes, or e-mail.
+
+## 3. Single-purpose description (English, max 1,000 characters)
+
+> Tweezer has a single purpose: to let a user report a problem on a web page to their LangBoard workspace. When the user clicks the extension, Tweezer lets them select page elements, attach cropped screenshots of those elements (plus optional full-page overview, screen recording, and voice-dictated comments), describe the problem, and send it as one card to the LangBoard server the user explicitly connected in HTTPS. It stores the server address, user preferences, and the unsent draft locally, and signs the user in to that server with OAuth. It does nothing else: no background monitoring, no data collection from pages the user has not reported, and no communication with any server other than the connected LangBoard origin.
+
+## 4. Permission justifications (English, paste one per permission)
+
+**activeTab** — Granted on the user's click. It lets Tweezer capture the visible tab (chrome.tabs.captureVisibleTab) and inject the on-page picker into the tab the user is reporting from. Access is temporary, limited to the tab the user acted on, and never runs on its own.
+
+**scripting** — Injects Tweezer's on-page picker and comment box (content.js) into the active tab when the user starts a report. Injection happens only after the user's click and only into the tab being reported.
+
+**sidePanel** — Tweezer's entire user interface (pick, describe, confirm, send) lives in a Chrome side panel, which stays visible next to the page being reported.
+
+**identity** — chrome.identity.getRedirectURL and launchWebAuthFlow run the OAuth sign-in to the user's LangBoard server, so the user never types a password into Tweezer.
+
+**storage** — chrome.storage.local keeps the connected server address, saved servers, accessibility preferences, an optional site-to-board suggestion, and recent card links. chrome.storage.session keeps the OAuth access token and the unsent draft so work survives an accidental panel close; it is cleared when Chrome closes.
+
+**contextMenus** — Adds the right-click menu entry "Tweezer로 문의하기" so users can start a report on the current page with one action instead of finding the toolbar icon.
+
+**Optional host permission (https://*/*, requested per origin)** — Tweezer declares host permissions as optional and requests one origin at a time: when the user signs in, it asks for https://<the LangBoard origin they entered>/* so the extension can call that server over HTTPS (OAuth discovery, sign-in, card creation, attachments). The user grants it per server; no access to any other site is requested, and the page being reported is covered by activeTab.
+
+**Web-accessible setup page (setup.html/setup.js/setup.css)** — Exposes only the zero-typing setup page to https pages, so administrators can distribute a chrome-extension://…​/setup.html#server=…&ui=…&help=… link; the page reads those link parameters, checks the server with an HTTPS discovery request, and fills in the connect form. It stores nothing beyond the server address and holds no user data.
+
+## 5. Data usage disclosures (Privacy practices tab)
+
+Check exactly these data types:
+
+| Category | Why |
+| --- | --- |
+| Website content | Picked-element screenshots, page address and title, CSS selector, element text preview, and the optional full-page overview and screen recording are the report itself. |
+| User activity | The optional recording's interaction log (clicks; field names and text lengths only — typed values only after an explicit opt-in, sensitive fields always redacted). |
+| Authentication information | The OAuth access token for the user's LangBoard sign-in, kept in session storage and sent only to the connected server. |
+
+Do not check health, financial, personal communications, or any other category.
+
+For each of the three categories, answer the dashboard questions as: collected/used for core functionality = Yes; sold or transferred for unrelated purposes = No; used to determine creditworthiness or for lending = No; human review of user data = No. Then check the three Limited Use certifications (the disclosures in docs/security.md back all of them).
+
+## 6. Privacy policy URL
+
+`https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md`
+(already configured in the dashboard; the repository is public and the document doubles as the security overview).
+
+## 7. Reviewer notes (paste into "Notes for reviewers", English)
+
+Tweezer is a client for a LangBoard server. Sign-in uses OAuth on the LangBoard origin the user connects to, so a full end-to-end run needs an account on that server.
+
+Testable without an account:
+
+- Install from the ZIP and open the side panel. The connect form shows the default server https://api-langboard.yamon.io. A first-use tour (3 slides) and a help modal are available; preferences (large text, high contrast, sounds, voice read-back, confirm-before-send, recording value opt-in) can be toggled freely.
+- The setup page chrome-extension://<installed-id>/setup.html#server=https://api-langboard.yamon.io parses the link parameters, runs an HTTPS server check against the origin's OAuth discovery endpoint, and fills the form — no sign-in needed to see it work; an invalid or non-https address is rejected with a plain message.
+- The context menu entry and the Ctrl/Cmd+Shift+Y shortcut open the panel; no network request is made to any page content.
+- Verify no background activity: no scheduled capture, no requests to third parties, no analytics (inspect the service worker and network traffic).
+
+For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required. Either request a demo account for the publisher's server via https://github.com/yamonco/tweezer-langboard-app/issues, or point the extension at any reachable LangBoard instance (its OAuth discovery and app endpoints are public). After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
+
+The extension sends data only to the connected LangBoard origin over HTTPS; see the privacy policy at https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md.
+
+## 8. Listing field checklist (dashboard)
+
+- Language: 한국어 (primary listing); optionally add an English variant with the English description above.
+- Category: 워크플로 및 계획 (unchanged).
+- Summary: the Korean line in section 1 (fits the 132-character limit).
+- Detailed description: section 2 (fits the 16,000-character limit).
+- Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
+- Icons/logo: reuse the existing store item assets; no change required for 0.4.0.
+- Distribution: keep the item public on the same listing; no new regions or pricing changes.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording).
