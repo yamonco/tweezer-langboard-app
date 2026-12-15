@@ -14,6 +14,8 @@ Tweezer has no application server. The browser extension uses two explicit Langb
 
 Native session mutations are never retried after an unknown response.
 
+A sign-in request waiting for the person lives for fifteen minutes on the host (checked against production on 2026-12-15: the consent page answered normally fourteen minutes after it was requested and `Invalid or expired transaction` one minute later). The sign-in window itself stays open until the person finishes or closes it, so somebody who takes longer sees that page and has to start the sign-in again.
+
 ### Sign-in that outlives Chrome
 
 The token set (access token, its expiry, the refresh token and the dynamically registered client id) is kept in `chrome.storage.local`, which Chrome preserves across browser restarts and extension reloads and empties on uninstall. It is kept out of `chrome.storage.sync` on purpose: Langboard rotates the refresh token on every use, so one set copied to a second device would be spent there and end the sign-in on both.
