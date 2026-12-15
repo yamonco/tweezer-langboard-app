@@ -127,7 +127,9 @@ Check exactly these data types:
 
 Do not check health, financial, personal communications, or any other category.
 
-For each of the three categories, answer the dashboard questions as: collected/used for core functionality = Yes; sold or transferred for unrelated purposes = No; used to determine creditworthiness or for lending = No; human review of user data = No. Then check the three Limited Use certifications (the disclosures in docs/security.md back all of them).
+The dashboard form asks nothing more per category (as of 2026-12-16 it shows the data-type checkboxes and the certifications only). Check the three Limited Use certifications (the disclosures in docs/security.md back all of them).
+
+The permission justifications on that tab must follow the code, not an earlier version: the `storage` text in section 4 is the one that matches the sign-in kept in `chrome.storage.local` (the dashboard still carried the older wording, which put the access token in `chrome.storage.session`, until it was corrected on 2026-12-16).
 
 ## 6. Privacy policy URL
 
@@ -140,16 +142,16 @@ The dashboard holds three fields there: 사용자 이름 (100 characters), 비�
 
 The account is a sign-in made for reviewers, not anybody's working account:
 
-- an e-mail/password sign-in, because the LangBoard consent page offers only "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in;
+- an e-mail/password sign-in, because the LangBoard consent page offers "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in. That sign-in sent the browser straight back to the panel in a browser with no LangBoard session (checked on 2026-12-16); the consent page also carries an "Allow Access" form, so the steps say "if shown" (docs/sdk-contract.md);
 - a member of one board created for review, named `Tweezer review` in the instructions below, allowed to create cards and attach files there, with no administrator role and no access to any other board;
 - kept for as long as the item is listed, because every later update is reviewed again.
 
-추가 안내 (490 characters):
+추가 안내 (499 characters):
 
 > Use the LangBoard username and password above.
 > 1. Open any https page (e.g. https://example.com) and click the Tweezer toolbar icon (under the puzzle menu if not pinned).
 > 2. In the side panel keep the default server and click "Langboard로 로그인".
-> 3. Sign-in window: enter the username and password, click "Sign in with Email & Password", then "Allow Access".
+> 3. Sign-in window: enter the username and password, click "Sign in with Email & Password", then "Allow Access" if shown.
 > 4. Panel: choose board "Tweezer review", click "고치고 싶은 곳 고르기", click any page element, then "보내기" twice. A card appears on that board.
 
 ## 8. Reviewer notes (paste into "Notes for reviewers", English)
