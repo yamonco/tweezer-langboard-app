@@ -134,9 +134,27 @@ For each of the three categories, answer the dashboard questions as: collected/u
 `https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md`
 (already configured in the dashboard; the repository is public and the document doubles as the security overview).
 
-## 7. Reviewer notes (paste into "Notes for reviewers", English)
+## 7. Test instructions (dashboard → 액세스 → 테스트 안내)
 
-Tweezer is a client for a LangBoard server. Sign-in uses OAuth on the LangBoard origin the user connects to, so a full end-to-end run needs an account on that server.
+The dashboard holds three fields there: 사용자 이름 (100 characters), 비밀번호 (100 characters) and 추가 안내 (500 characters). Google's own text on that page asks for the test account's credentials and steps whenever sign-in is needed, and says the details stay confidential and are used only for review. On 2026-12-15 the two credential fields were empty and the instructions told reviewers to ask for an account by e-mail, which leaves the pick-comment-send flow untested. The credentials are typed into the dashboard and never written into this repository.
+
+The account is a sign-in made for reviewers, not anybody's working account:
+
+- an e-mail/password sign-in, because the LangBoard consent page offers only "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in;
+- a member of one board created for review, named `Tweezer review` in the instructions below, allowed to create cards and attach files there, with no administrator role and no access to any other board;
+- kept for as long as the item is listed, because every later update is reviewed again.
+
+추가 안내 (490 characters):
+
+> Use the LangBoard username and password above.
+> 1. Open any https page (e.g. https://example.com) and click the Tweezer toolbar icon (under the puzzle menu if not pinned).
+> 2. In the side panel keep the default server and click "Langboard로 로그인".
+> 3. Sign-in window: enter the username and password, click "Sign in with Email & Password", then "Allow Access".
+> 4. Panel: choose board "Tweezer review", click "고치고 싶은 곳 고르기", click any page element, then "보내기" twice. A card appears on that board.
+
+## 8. Reviewer notes (paste into "Notes for reviewers", English)
+
+Tweezer is a client for a LangBoard server. Sign-in uses OAuth on the LangBoard origin the user connects to, so a full end-to-end run needs an account on that server; one is provided under 액세스 → 테스트 안내 (section 7).
 
 Testable without an account:
 
@@ -145,13 +163,13 @@ Testable without an account:
 - The context menu entry and the Ctrl/Cmd+Shift+Y shortcut open the panel; no network request is made to any page content.
 - Verify no background activity: no scheduled capture, no requests to third parties, no analytics (inspect the service worker and network traffic).
 
-For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required. Either request a demo account for the publisher's server via https://github.com/yamonco/tweezer-langboard-app/issues, or point the extension at any reachable LangBoard instance (its OAuth discovery and app endpoints are public). After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
+For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required; the reviewer account under 액세스 → 테스트 안내 is a member of the board "Tweezer review" on the publisher's server. After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
 
 Voice: the first press of a microphone button shows "마이크 허용하기" instead of starting — Chrome never displays its microphone prompt inside a side panel. Pressing it opens a tab with Chrome's own permission prompt; after Allow, the tab closes and dictation starts in the panel with a live level meter. Deny the prompt to see the plain-language instruction instead.
 
 The extension sends data only to the connected LangBoard origin over HTTPS; see the privacy policy at https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md.
 
-## 8. Listing field checklist (dashboard)
+## 9. Listing field checklist (dashboard)
 
 - Language: 한국어 (primary listing); optionally add an English variant with the English description above.
 - Category: 워크플로 및 계획 (unchanged).
