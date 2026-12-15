@@ -4,12 +4,23 @@
 .voice-btn:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 45%, transparent); outline-offset: 3px; }
 .voice-btn:active { transform: scale(.95); }
 .voice-btn.is-listening { background: #6d28d9; animation: voice-pulse 1.2s ease-out infinite; }
-.voice-btn.is-denied { background: #a8a29e; cursor: not-allowed; }
+.voice-btn.is-denied { background: #a8a29e; }
 @keyframes voice-pulse {
   from { box-shadow: 0 0 0 0 color-mix(in srgb, #7c3aed 55%, transparent); }
   to { box-shadow: 0 0 0 .6rem transparent; }
 }
 .voice-hint { min-height: 1.15rem; margin: 0; color: color-mix(in srgb, currentColor 58%, transparent); font-size: .74rem; line-height: 1.45; }
+/* Under the hint while Chrome has not granted the microphone yet; one press opens the
+   permission tab. Author display wins over [hidden], so it is restated here. */
+.voice-allow { display: block; margin-top: .4rem; min-height: 44px; padding: .5rem .85rem; border: 1.5px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: .7rem; background: transparent; color: inherit; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.voice-allow[hidden] { display: none; }
+.voice-allow:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 45%, transparent); outline-offset: 2px; }
+/* Shown under the hint while dictation runs: the bars follow the real microphone when
+   Chrome lets the panel open it, otherwise they keep a steady "listening" motion. */
+.voice-meter { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; color: #7c3aed; }
+.voice-meter[hidden] { display: none; }
+.voice-meter-canvas { flex: 1 1 auto; display: block; width: 100%; min-width: 0; height: 2.25rem; }
+.voice-meter-label { flex: none; font-size: .8rem; font-weight: 700; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .voice-btn.is-listening { animation: none; }
 }

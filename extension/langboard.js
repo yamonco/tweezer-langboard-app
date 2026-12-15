@@ -4,7 +4,7 @@ import { apiOrigin, deriveUiOrigin } from "./origins.js";
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
 const appName = "Tweezer";
-const appVersion = "0.4.0";
+const appVersion = "0.4.1";
 const oauthPath = "/mcp/oauth";
 // Mirrors the Langboard replace_card_description input bound.
 const descriptionLimit = 32000;

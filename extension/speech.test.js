@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachVoiceButton } from "./voice-button.js";
+import { attachVoiceButton, NO_SOUND_HINT } from "./voice-button.js";
+import { ALLOW_HINT, OPEN_MIC, OPENING_HINT } from "./mic-permission.js";
 import { createVoiceInput, micDeniedMessage, speak, speechErrorMessage, speechOutputSupported, stopSpeaking, voiceInputSupported } from "./speech.js";
 
 const NETWORK_MESSAGE = "음성 인식에는 인터넷이 필요해요. 글로 직접 써 주세요.";
@@ -82,9 +83,10 @@ test("interim and final results accumulate into the full text since start", asyn
   recognition.emitStart();
   await started;
   recognition.emitResult([["안녕", false]]);
-  recognition.emitResult([["안녕", false], ["하세요", false]]);
+  recognition.emitResult([["안녕", false], [" 하세요", false]]); // Chrome starts a new interim piece with a space
   recognition.emitResult([["안녕하세요", true]]);
-  assert.deepEqual(seen, [["안녕", false], ["안녕하세요", false], ["안녕하세요", true]]);
+  // Separate interim pieces read as words: trimmed and joined with one space, never two.
+  assert.deepEqual(seen, [["안녕", false], ["안녕 하세요", false], ["안녕하세요", true]]);
   assert.equal(input.active, true);
   input.stop();
 });
@@ -450,4 +452,184 @@ test("detach() stops dictation and removes the click listener", () => {
   button.click();
   assert.equal(recognition.startCalls, 1); // the listener is gone
   assert.equal(field.value, "");
+});
+
+// --- One-time microphone permission ------------------------------------------------------------
+// Chrome never shows its microphone prompt in the side panel, so a button wired to a
+// permission helper offers the permission tab instead of a start that fails at once.
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+// A helper in whatever state Chrome is in; grant() plays the permission tab's answer.
+function fakeMicPermission(state = "prompt") {
+  const subscribers = new Set();
+  const opened = [];
+  return {
+    state: async () => state,
+    opened,
+    open: async () => { opened.push(OPEN_MIC); },
+    subscribe(listener) { subscribers.add(listener); return () => subscribers.delete(listener); },
+    grant(result) { for (const listener of [...subscribers]) listener(result); },
+  };
+}
+
+// The real button needs a document; the fakes only know append().
+const mountAllowBeside = (hint, onClick) => {
+  const allow = new FakeElement();
+  allow.hidden = true;
+  hint.parentElement.append(allow);
+  allow.addEventListener("click", onClick);
+  return allow;
+};
+
+function micButton(micPermission, options, extra = {}) {
+  const button = new FakeElement();
+  const hint = new FakeElement("p");
+  hint.classes.add("voice-hint");
+  hint.textContent = "마이크를 누르면 말로 쓸 수 있어요";
+  const row = new FakeElement("div");
+  row.append(button); // the fake takes one child per call
+  row.append(hint);
+  const field = new FakeElement("textarea");
+  const input = createVoiceInput(options);
+  const controller = attachVoiceButton(button, { field, voiceInput: input, micPermission, mountAllowButton: mountAllowBeside, ...extra });
+  return { button, hint, row, field, controller };
+}
+
+test("while listening the level meter runs, and it stops with the session", () => {
+  const { timers, options } = withTimers();
+  const calls = [];
+  const element = new FakeElement("div");
+  element.hidden = true;
+  const { button, controller } = micButton(null, options, {
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    mountMeter: () => ({ element, meter: { start: () => calls.push("start"), stop: () => calls.push("stop") } }),
+  });
+  button.click();
+  const recognition = lastRecognition();
+  assert.equal(element.hidden, true); // nothing shows before Chrome listens
+  recognition.emitStart();
+  assert.equal(element.hidden, false);
+  assert.deepEqual(calls, ["start"]);
+  button.click(); // the same press ends dictation
+  assert.equal(element.hidden, true);
+  assert.deepEqual(calls, ["start", "stop"]);
+  controller.detach();
+});
+
+test("a microphone that hears nothing for six seconds says so, and the first word clears it", () => {
+  const { timers, options } = withTimers();
+  const { button, hint, controller } = micButton(null, options, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  button.click();
+  const recognition = lastRecognition();
+  recognition.emitStart();
+  assert.equal(hint.textContent, LISTENING_HINT);
+  timers.advance(5999);
+  assert.equal(hint.textContent, LISTENING_HINT);
+  timers.advance(1);
+  assert.equal(hint.textContent, NO_SOUND_HINT);
+  recognition.emitResult([["안녕하세요", false]]);
+  assert.equal(hint.textContent, LISTENING_HINT);
+  // Ending the session retires the reminder: it must never fire into the idle hint.
+  button.click();
+  timers.advance(60000);
+  assert.equal(hint.textContent, "마이크를 누르면 말로 쓸 수 있어요");
+  controller.detach();
+});
+
+test("a microphone Chrome has not granted yet offers the allow button instead of a failed start", async () => {
+  const { timers, options } = withTimers();
+  const micPermission = fakeMicPermission("prompt");
+  const { button, hint, row, controller } = micButton(micPermission, options);
+  const before = FakeRecognition.instances.length;
+  button.click();
+  await tick();
+  assert.equal(FakeRecognition.instances.length, before); // nothing was started
+  const allow = row.children.at(-1);
+  assert.notEqual(allow, hint);
+  assert.equal(allow.hidden, false);
+  assert.equal(hint.textContent, ALLOW_HINT);
+  assert.deepEqual(micPermission.opened, []);
+  // The allow button opens the permission tab; its grant starts what the mic click asked for.
+  allow.click();
+  assert.deepEqual(micPermission.opened, [OPEN_MIC]);
+  assert.equal(hint.textContent, OPENING_HINT);
+  micPermission.grant("granted");
+  assert.equal(allow.hidden, true);
+  assert.equal(lastRecognition().startCalls, 1);
+  assert.equal(hint.textContent, "마이크 켜는 중…"); // until Chrome reports that it listens
+  lastRecognition().emitStart();
+  assert.equal(hint.textContent, LISTENING_HINT);
+  controller.detach();
+});
+
+test("a refusal in the permission tab keeps the allow button and starts nothing", async () => {
+  const { timers, options } = withTimers();
+  const micPermission = fakeMicPermission("prompt");
+  const { button, hint, row, controller } = micButton(micPermission, options);
+  const before = FakeRecognition.instances.length;
+  button.click();
+  await tick();
+  const allow = row.children.at(-1);
+  allow.click();
+  micPermission.grant("denied");
+  assert.equal(allow.hidden, false);
+  assert.equal(hint.textContent, ALLOW_HINT);
+  assert.equal(FakeRecognition.instances.length, before);
+  controller.detach();
+});
+
+test("a granted microphone starts dictation at once with no allow button", async () => {
+  const { timers, options } = withTimers();
+  const micPermission = fakeMicPermission("granted");
+  const { button, hint, row, controller } = micButton(micPermission, options);
+  button.click();
+  await tick();
+  assert.equal(lastRecognition().startCalls, 1);
+  assert.equal(row.children.length, 2); // button and hint only
+  controller.detach();
+  assert.equal(hint.textContent, "마이크를 누르면 말로 쓸 수 있어요");
+});
+
+test("when Chrome cannot tell, a denial still brings up the allow button", async () => {
+  const { timers, options } = withTimers();
+  const micPermission = fakeMicPermission(""); // permissions.query unavailable
+  const { button, hint, row, controller } = micButton(micPermission, options);
+  button.click();
+  await tick();
+  const recognition = lastRecognition();
+  recognition.emitError("not-allowed");
+  assert.equal(hint.textContent, ALLOW_HINT);
+  const allow = row.children.at(-1);
+  assert.equal(allow.hidden, false);
+  assert.ok(button.classes.has("is-denied"));
+  // The grant then picks up where the user left off, and the button loses its grey state.
+  micPermission.grant("granted");
+  assert.equal(allow.hidden, true);
+  assert.ok(!button.classes.has("is-denied"));
+  assert.equal(lastRecognition().startCalls, 1);
+  assert.notEqual(lastRecognition(), recognition);
+  controller.detach();
+});
+
+test("the grant only starts the field that asked for it, and only once", async () => {
+  const { timers, options } = withTimers();
+  const micPermission = fakeMicPermission("prompt");
+  const mine = micButton(micPermission, options);
+  const other = micButton(micPermission, options);
+  const before = FakeRecognition.instances.length;
+  other.button.click(); // the user pressed this field's mic and got the allow flow
+  await tick();
+  micPermission.grant("granted");
+  assert.equal(FakeRecognition.instances.length, before + 1); // only the asking field listens
+  assert.equal(mine.hint.textContent, "마이크를 누르면 말로 쓸 수 있어요");
+  lastRecognition().emitStart();
+  other.button.click(); // the user stops dictation
+  assert.equal(other.button.attributes["aria-pressed"], "false");
+  // A later grant (another field ran the flow again) must not restart a finished session.
+  micPermission.grant("granted");
+  assert.equal(FakeRecognition.instances.length, before + 1);
+  mine.controller.detach();
+  other.controller.detach();
 });

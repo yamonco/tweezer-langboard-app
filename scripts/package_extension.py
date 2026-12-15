@@ -16,7 +16,7 @@ manifest = json.loads((SOURCE / "manifest.json").read_bytes())
 # Everything the build produced is part of the package; nothing else lives there.
 names = sorted(path.relative_to(SOURCE).as_posix() for path in SOURCE.rglob("*") if path.is_file())
 required = {
-    "manifest.json", "style.css", "content.js",
+    "manifest.json", "style.css", "content.js", "mic.html", "mic.js",
     manifest["background"]["service_worker"], manifest["side_panel"]["default_path"],
     *manifest["icons"].values(),
     *(resource for entry in manifest.get("web_accessible_resources", []) for resource in entry["resources"]),

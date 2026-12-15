@@ -1,11 +1,14 @@
 // Web Speech wrappers: dictation (speech-to-text) and spoken output (text-to-speech).
 // Everything touching the platform is injectable so unit tests run under plain Node.
+import { ALLOW_HINT } from "./mic-permission.js";
 
 const SILENCE_MS = 2500; // a final result followed by this much quiet ends dictation
 
 const ERROR_MESSAGES = {
-  "not-allowed": "마이크 사용이 막혀 있어요. 주소창 옆의 마이크 표시를 눌러 허용해 주세요.",
-  "service-not-allowed": "마이크 사용이 막혀 있어요. 주소창 옆의 마이크 표시를 눌러 허용해 주세요.",
+  // Chrome never shows its microphone prompt in the side panel, so the hint
+  // points at the allow button that opens the one-time permission tab instead.
+  "not-allowed": ALLOW_HINT,
+  "service-not-allowed": ALLOW_HINT,
   network: "음성 인식에는 인터넷이 필요해요. 글로 직접 써 주세요.",
   "no-speech": "목소리를 듣지 못했어요. 마이크 버튼을 다시 누르고 말해 주세요.",
   "audio-capture": "마이크를 찾을 수 없어요. 마이크를 연결한 뒤 다시 눌러 주세요.",
@@ -129,7 +132,9 @@ export function createVoiceInput({
           finalized = true;
         }
       } else {
-        interimText += transcript;
+        // Chrome normally grows one interim result; separate pieces still read as words.
+        const piece = transcript.trim();
+        if (piece) interimText = interimText ? `${interimText} ${piece}` : piece;
       }
     }
     interim = interimText;

@@ -186,3 +186,54 @@ test("onInstalled prunes stale autostart requests too", async () => {
   await listeners.installed({ reason: "update" });
   assert.equal(sessionStore.has(AUTOSTART_KEY), false);
 });
+
+// --- Microphone permission tab ------------------------------------------------------------------------
+// Chrome shows no microphone prompt in a side panel; the worker opens the page that gets it.
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function makeMicChrome({ tabs = [{ id: 1 }, { id: 2 }, { id: 3 }] } = {}) {
+  const { chrome, listeners } = makeChrome();
+  const created = [];
+  const relayed = [];
+  chrome.runtime.getURL = (path) => `chrome-extension://tweezer/${path}`;
+  chrome.runtime.onMessage = { addListener: (fn) => { listeners.message = fn; } };
+  chrome.tabs.create = async (properties) => { created.push(JSON.parse(JSON.stringify(properties))); };
+  chrome.tabs.query = async () => tabs;
+  chrome.tabs.sendMessage = async (tabId, message) => {
+    if (tabId === 2) throw new Error("no comment box in this tab");
+    relayed.push([tabId, JSON.parse(JSON.stringify(message))]);
+  };
+  loadInstall()(chrome);
+  return { created, relayed, listener: listeners.message };
+}
+
+test("any part of the extension can ask the worker to open the microphone page in a tab", async () => {
+  const { created, relayed, listener } = makeMicChrome();
+  assert.equal(typeof listener, "function");
+  listener({ type: "tweezer:mic-open" });
+  await tick();
+  assert.deepEqual(created, [{ url: "chrome-extension://tweezer/mic.html" }]);
+  assert.deepEqual(relayed, []);
+});
+
+test("the page's answer is passed on to every tab, skipping the ones without a comment box", async () => {
+  const { created, relayed, listener } = makeMicChrome();
+  listener({ type: "tweezer:mic-result", state: "granted" });
+  await tick();
+  assert.deepEqual(relayed, [[1, { type: "tweezer:mic-result", state: "granted" }], [3, { type: "tweezer:mic-result", state: "granted" }]]);
+  assert.deepEqual(created, []);
+});
+
+test("other messages and a missing tabs API leave the worker untouched", async () => {
+  const { created, relayed, listener } = makeMicChrome();
+  listener({ type: "voice:start" });
+  listener(undefined);
+  await tick();
+  assert.deepEqual(created, []);
+  assert.deepEqual(relayed, []);
+  const { chrome } = makeChrome();
+  const handlers = loadInstall()(chrome);
+  await handlers.openMicPage(); // no tabs.create, no runtime.getURL
+  await handlers.relayMicResult("granted"); // no tabs.sendMessage
+});

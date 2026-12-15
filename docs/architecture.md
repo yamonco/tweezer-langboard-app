@@ -8,7 +8,7 @@ Tweezer is a browser projection of a Langboard app. It has no application server
 | --- | --- | --- |
 | Page capture | Element selection, page metadata, viewport and full-page image capture, on-page comment box, interaction log | Chrome MV3 content script (`content.js`, `capture.js`) |
 | Feedback composer | Draft feedback, picked items, board choice, submission reconciliation, confirm-before-send sheet | Side-panel UI (`composer.js` plus flow modules `steps.js`, `chips.js`, `confirm-sheet.js`) |
-| Panel services | Voice dictation and read-back (`speech.js`), recording (`recorder.js`), draft auto-save (`persist.js`), preferences (`prefs.js`), tour/help (`onboarding.js`), server registry and setup links (`server.js`), plain wording (`friendly.js`) | Side-panel modules behind the composer |
+| Panel services | Voice dictation and read-back (`speech.js`), one-time microphone permission (`mic-permission.js`, `mic.html`), level meter (`voice-meter.js`), recording (`recorder.js`), draft auto-save (`persist.js`), preferences (`prefs.js`), tour/help (`onboarding.js`), server registry and setup links (`server.js`), plain wording (`friendly.js`) | Side-panel modules behind the composer |
 | Langboard host | Identity, OAuth, board visibility, app approval, resource consent, card authority, attachment authority | Native OAuth and Langboard SDK contracts (`langboard.js`) |
 
 The browser translates page language into the Langboard `element_feedback` card contract once in the composer. The host remains authoritative for authorization and durable state.

@@ -17,6 +17,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - The store ZIP has no manifest `key`; the unpacked build keeps it and shows its own ID.
 - The context menu entry, toolbar click and Ctrl/Cmd+Shift+Y open the panel and never close it on a second click; the toolbar click never closes the panel by accident.
 - 큰 글씨 and 진하게 modes persist across panel reloads; sound cues and voice read-back follow their preferences.
+- With no microphone grant yet, the first mic press shows "마이크 허용하기" instead of a failed start; it opens the permission tab, Chrome's own prompt appears there, and after Allow the tab closes and dictation starts in the panel. While listening a level meter moves with the voice, and six silent seconds bring the "목소리가 들리지 않아요" hint, which the first recognized word clears.
 
 ## Host gates
 

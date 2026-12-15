@@ -7,6 +7,10 @@ const MENU_TITLE = "Tweezer로 문의하기";
 const COMMAND_ID = "start-report";
 const AUTOSTART_KEY = "tweezer.autostart";
 const AUTOSTART_TTL_MS = 2 * 60 * 1000;
+// Classic script: these mirror mic-permission.js, which the pages import.
+const MIC_PAGE = "mic.html";
+const OPEN_MIC = "tweezer:mic-open";
+const MIC_RESULT = "tweezer:mic-result";
 
 const isFn = (value) => typeof value === "function";
 
@@ -102,6 +106,36 @@ function install(chromeLike, { now = Date.now } = {}) {
     }
   }
 
+  // Chrome never shows its microphone prompt in a side panel, but it does in a
+  // regular tab; any part of the extension may ask for that tab.
+  async function openMicPage() {
+    const create = chromeLike?.tabs?.create;
+    const getURL = chromeLike?.runtime?.getURL;
+    if (!isFn(create) || !isFn(getURL)) return;
+    try {
+      await create.call(chromeLike.tabs, { url: getURL.call(chromeLike.runtime, MIC_PAGE) });
+    } catch {
+      // The allow button stays where it was, so the user can simply try again.
+    }
+  }
+
+  // The mic page's answer reaches extension pages directly; page comment boxes
+  // only ever hear from the worker, so pass it on to every tab that listens.
+  async function relayMicResult(state) {
+    const query = chromeLike?.tabs?.query;
+    const send = chromeLike?.tabs?.sendMessage;
+    if (!isFn(query) || !isFn(send)) return;
+    const tabs = await Promise.resolve(query.call(chromeLike.tabs, {})).catch(() => []);
+    await Promise.all(tabs.map((tab) => Promise.resolve(
+      send.call(chromeLike.tabs, tab.id, { type: MIC_RESULT, state }),
+    ).catch(() => {})));
+  }
+
+  function onMessage(message) {
+    if (message?.type === OPEN_MIC) void openMicPage();
+    else if (message?.type === MIC_RESULT) void relayMicResult(message.state);
+  }
+
   function onInstalled() {
     keepPanelOpen();
     ensureContextMenu();
@@ -117,6 +151,7 @@ function install(chromeLike, { now = Date.now } = {}) {
   if (isFn(chromeLike?.action?.onClicked?.addListener)) chromeLike.action.onClicked.addListener(onActionClicked);
   if (isFn(chromeLike?.contextMenus?.onClicked?.addListener)) chromeLike.contextMenus.onClicked.addListener(onContextMenuClicked);
   if (isFn(chromeLike?.commands?.onCommand?.addListener)) chromeLike.commands.onCommand.addListener(onCommand);
+  if (isFn(chromeLike?.runtime?.onMessage?.addListener)) chromeLike.runtime.onMessage.addListener(onMessage);
   if (isFn(chromeLike?.runtime?.onInstalled?.addListener)) chromeLike.runtime.onInstalled.addListener(onInstalled);
   if (isFn(chromeLike?.runtime?.onStartup?.addListener)) chromeLike.runtime.onStartup.addListener(onStartup);
 
@@ -130,6 +165,9 @@ function install(chromeLike, { now = Date.now } = {}) {
     onActionClicked,
     onContextMenuClicked,
     onCommand,
+    onMessage,
+    openMicPage,
+    relayMicResult,
     startReport,
     pruneAutostart,
     keepPanelOpen,

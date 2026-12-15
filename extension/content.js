@@ -69,6 +69,20 @@ if (!scope.tweezerController) {
     }
   };
 
+  // The microphone permission is the extension's, not this page's, and Chrome
+  // shows no prompt for it here: the panel answers "denied", and the next mic
+  // click asks the service worker for the permission tab instead. The message
+  // name mirrors mic-permission.js; this classic script cannot import it.
+  const MIC_RESULT = "tweezer:mic-result";
+  const MIC_NEEDS_ALLOW = "처음에 한 번 마이크를 허용해야 해요. 마이크 버튼을 다시 누르면 허용 창이 열려요.";
+  const MIC_OPENING = "새 탭이 열려요. 거기서 '허용'을 눌러 주세요.";
+  const MIC_GRANTED = "마이크를 쓸 수 있어요. 마이크 버튼을 누르고 말해 주세요.";
+  const MIC_STILL_DENIED = "마이크가 아직 막혀 있어요. 컴퓨터의 마이크 설정을 확인한 뒤 다시 눌러 주세요.";
+  const MIC_UNAVAILABLE = "마이크를 시작하지 못했어요. 마이크를 연결한 뒤 다시 눌러 주세요.";
+  // The panel holds the microphone, so this page cannot show real levels; moving
+  // bars next to the words still say "you are being heard".
+  const LISTENING_MARKUP = '<span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>말씀하세요…';
+
   const nestedScrollAreas = () => Array.from(document.querySelectorAll("body *")).filter((element) => {
     if (element === document.scrollingElement) return false;
     if (element.clientWidth < 1 || element.clientHeight < 1) return false;
@@ -240,6 +254,14 @@ if (!scope.tweezerController) {
         }
         .status { min-height: 18px; margin-top: 6px; color: #fbbf24; font-size: 12.5px; }
         .status:empty { display: none; }
+        .bars { display: inline-flex; align-items: center; gap: 2px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+        .bars i { width: 3px; height: 100%; border-radius: 2px; background: #c4b5fd; animation: tweezer-bar 0.9s ease-in-out infinite; }
+        .bars i:nth-child(2) { animation-delay: 0.15s; }
+        .bars i:nth-child(3) { animation-delay: 0.3s; }
+        .bars i:nth-child(4) { animation-delay: 0.45s; }
+        .bars i:nth-child(5) { animation-delay: 0.6s; }
+        @keyframes tweezer-bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+        @media (prefers-reduced-motion: reduce) { .bars i { animation: none; transform: scaleY(0.6); } }
       </style>
       <div class="pop" role="dialog" aria-label="고른 곳 설명">
         <div class="label"><span class="num"></span><span class="name"></span></div>
@@ -260,10 +282,12 @@ if (!scope.tweezerController) {
     const mic = root.querySelector(".mic");
     const statusLine = root.querySelector(".status");
     let listening = false;
+    let needsAllow = false; // the panel said the microphone is not granted yet
     const setListening = (on) => {
       listening = on;
       mic.classList.toggle("listening", on);
-      statusLine.textContent = on ? "말씀하세요…" : "";
+      // Static markup constant, never user text.
+      statusLine.innerHTML = on ? LISTENING_MARKUP : "";
     };
     const commit = () => {
       entry.comment = field.value.trim();
@@ -285,7 +309,12 @@ if (!scope.tweezerController) {
       event.stopPropagation();
       // The panel runs speech recognition and reports back with voice:text / voice:state.
       if (listening) send({ type: "voice:stop", id });
-      else send({ type: "voice:start", id });
+      else if (needsAllow) {
+        // One more try would fail the same way; the service worker opens the tab
+        // where Chrome does show its microphone prompt.
+        send({ type: "tweezer:mic-open" });
+        statusLine.textContent = MIC_OPENING;
+      } else send({ type: "voice:start", id });
     });
     // Tapping a chip types the phrase for the user; the textarea keeps focus.
     const chipWrap = root.querySelector(".chips");
@@ -347,8 +376,17 @@ if (!scope.tweezerController) {
         if (state === "idle") return setListening(false);
         if (state === "denied" || state === "error") {
           setListening(false);
-          statusLine.textContent = message || (state === "denied" ? "마이크를 쓸 수 없어요. 키보드로 적어 주세요." : "말을 알아듣지 못했어요. 다시 시도해 주세요.");
+          needsAllow = state === "denied";
+          statusLine.textContent = state === "denied"
+            ? MIC_NEEDS_ALLOW
+            : (message || "말을 알아듣지 못했어요. 다시 시도해 주세요.");
         }
+      },
+      applyMicResult(state) {
+        // The service worker relays the permission tab's answer to every page.
+        needsAllow = state === "denied";
+        statusLine.textContent = state === "granted" ? MIC_GRANTED
+          : state === "denied" ? MIC_STILL_DENIED : MIC_UNAVAILABLE;
       },
     };
     follow();
@@ -623,6 +661,8 @@ if (!scope.tweezerController) {
       if (popover && popover.id === message.id) popover.applyVoiceText(String(message.text ?? ""));
     } else if (message.type === "voice:state") {
       if (popover && popover.id === message.id) popover.applyVoiceState(message.state, message.message);
+    } else if (message.type === MIC_RESULT) {
+      if (popover) popover.applyMicResult(String(message.state ?? ""));
     } else if (message.type === "payload:renumber") {
       // Pins missing from the list belong to removed items.
       for (const id of [...pins.keys()]) if (!message.ids.includes(id)) removePin(id);

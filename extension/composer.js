@@ -22,6 +22,7 @@ import { createRecorder } from "./panel-record.js";
 import { createRecentCards } from "./panel-recent.js";
 import { createWorkspace } from "./panel-workspace.js";
 import { attachFieldVoice, createTabVoiceRelay, createVoiceCoordinator, MIC_ICON } from "./panel-voice.js";
+import { createMicPermission } from "./mic-permission.js";
 import { checkAddress, renderServerList } from "./panel-connection.js";
 
 const byId = (id) => document.getElementById(id);
@@ -172,14 +173,21 @@ const requestChips = mountChips(requestPhrases, {
 
 // --- Voice ------------------------------------------------------------------------------------
 const voices = createVoiceCoordinator();
+// One permission watcher for every mic button: the microphone belongs to the
+// extension, so the tab that grants it answers them all at once.
+const micPermission = createMicPermission();
 const fieldVoices = [];
 const bindFieldVoice = (buttonId, field, key) => {
-  fieldVoices.push(attachFieldVoice({ button: byId(buttonId), field, coordinator: voices, key }));
+  fieldVoices.push(attachFieldVoice({ button: byId(buttonId), field, coordinator: voices, key, micPermission }));
 };
 bindFieldVoice("voice-title", titleInput, "title");
 bindFieldVoice("voice-details", detailsInput, "details");
 bindFieldVoice("voice-followup", followupText, "followup");
-const tabVoice = createTabVoiceRelay({ coordinator: voices, sendToTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message) });
+const tabVoice = createTabVoiceRelay({
+  coordinator: voices,
+  sendToTab: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
+  micPermission,
+});
 
 // --- Recent cards -----------------------------------------------------------------------------
 const recent = createRecentCards({ section: recentSection, list: recentList });
@@ -722,7 +730,7 @@ function editComment(li, item) {
   hint.textContent = "마이크를 누르면 말로 쓸 수 있어요";
   row.append(field, mic);
   wrap.append(row, hint);
-  const saveMic = attachFieldVoice({ button: mic, field, coordinator: voices, key: "comment" });
+  const saveMic = attachFieldVoice({ button: mic, field, coordinator: voices, key: "comment", micPermission });
   const settle = () => {
     saveMic.detach();
     item.comment = field.value.trim();

@@ -1,10 +1,10 @@
-# Chrome Web Store listing — Tweezer 0.4.0
+# Chrome Web Store listing — Tweezer 0.4.1
 
 Ready-to-paste material for the existing public item
-`ipfidfcpmmjbeeejfiidbalbaholffio`
+`ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.4.0-store.zip` (no manifest key — the store keeps the
+`dist/tweezer-chrome-0.4.1-store.zip` (no manifest key — the store keeps the
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
@@ -142,6 +142,8 @@ Testable without an account:
 
 For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required. Either request a demo account for the publisher's server via https://github.com/yamonco/tweezer-langboard-app/issues, or point the extension at any reachable LangBoard instance (its OAuth discovery and app endpoints are public). After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
 
+Voice: the first press of a microphone button shows "마이크 허용하기" instead of starting — Chrome never displays its microphone prompt inside a side panel. Pressing it opens a tab with Chrome's own permission prompt; after Allow, the tab closes and dictation starts in the panel with a live level meter. Deny the prompt to see the plain-language instruction instead.
+
 The extension sends data only to the connected LangBoard origin over HTTPS; see the privacy policy at https://github.com/yamonco/tweezer-langboard-app/blob/main/docs/security.md.
 
 ## 8. Listing field checklist (dashboard)
@@ -151,6 +153,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.4.0.
+- Icons/logo: reuse the existing store item assets; no change required for 0.4.1.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording).
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 adds the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard.

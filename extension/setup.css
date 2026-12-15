@@ -120,6 +120,21 @@ button.primary {
 button.primary.big { font-size: 1.45rem; padding: 1.15rem 1.2rem; }
 button.primary:disabled { opacity: 0.6; cursor: default; }
 
+/* The quiet companion of a primary action: same touch size, no fill. */
+button.secondary {
+  width: 100%;
+  margin-top: 0.6rem;
+  padding: 0.9rem 1.2rem;
+  border: 1.5px solid var(--line);
+  border-radius: 0.8rem;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 button:focus-visible, input:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 2px;

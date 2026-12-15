@@ -83,13 +83,17 @@ Tweezer is already a public store item — ID
 계획. Do not create a new item; upload updates to the same one to keep the
 identity and ratings.
 
-1. Upload `dist/tweezer-chrome-0.4.0-store.zip` — the key-stripped variant — to
-   the existing item. Confirm the printed version (0.4.0) and that the store ID
+1. Upload `dist/tweezer-chrome-0.4.1-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.4.1) and that the store ID
    still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
-2. **Store listing**: paste the 0.4.0 copy from
+2. **Store listing**: paste the 0.4.1 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
    experience (pick, confirm sheet, completion screen), and version notes.
+   0.4.1 fixes voice on a fresh install: Chrome shows no microphone prompt inside
+   a side panel, so the first mic press offers "마이크 허용하기" (a one-time
+   permission tab), and dictation shows a live level meter and a no-sound hint. It
+   also stops a quick double press of the editor's 저장 from logging an error.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use

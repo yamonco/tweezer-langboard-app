@@ -9,7 +9,7 @@ Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users
 - Three-step flow — 고르기 → 설명하기 → 보내기 — with the big button always leading to the next step.
 - On-page picking: banner guidance ("고치고 싶은 곳을 클릭하세요"), a hover badge, and a pick-confirmation toast; screenshots are clean (Tweezer UI is hidden while capturing).
 - Cropped, annotated element screenshots; optional full-page overview; optional screen recording (compact WebM, ≤60 s / ≤4 MB, plus a storyboard JPEG).
-- Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages.
+- Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages. Chrome shows no microphone prompt inside a side panel, so the first mic press offers "마이크 허용하기", which opens a one-time permission tab; while dictating, a live level meter shows the voice is being heard, and six silent seconds bring a plain hint.
 - Quick phrase chips, auto-suggested card title, and a confirm-before-send sheet listing exactly what will be sent (on by default, can be switched off).
 - Reassuring "보냈어요!" completion screen with the card link; "내가 보낸 문의" shows status in plain words.
 - Auto-save: picked items and typed text survive an accidental panel close (session storage, largest screenshots dropped first near quota).
@@ -92,6 +92,8 @@ Module map:
 | `extension/editor.js` | Annotation of picked crops (arrow, pen, crop frame). |
 | `extension/langboard.js` | OAuth PKCE, MCP client, app endpoints, card-description markdown. |
 | `extension/speech.js` | Dictation (webkitSpeechRecognition) and spoken read-back (speechSynthesis). |
+| `extension/mic-permission.js` | One-time microphone permission: state check, permission-tab page logic, result messages. |
+| `extension/voice-meter.js` | Level meter drawn while dictating (real microphone levels, or a listening motion). |
 | `extension/friendly.js` | Plain-Korean wording: phrases, step labels, error translations. |
 | `extension/recorder.js` | Bounded re-encoded screen recording plus storyboard. |
 | `extension/server.js` | Saved servers, 서버 확인 discovery check, setup-link parse/build, card links. |

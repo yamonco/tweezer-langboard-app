@@ -1,13 +1,13 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.4.0 of the Chrome extension "Tweezer".
+Effective for version 0.4.1 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 
 - Tweezer는 여러분이 누른 "담기", "녹화", "마이크" 등의 동작에만 반응해요. 배경에서 아무것도 수집하지 않아요.
 - 담은 사진, 의견, 화면 녹화는 오직 여러분이 연결한 LangBoard 서버(기본 주소 또는 자체 호스팅 주소)로만 전송돼요.
 - 로그인 토큰과 보내기 전 임시 저장 내용은 브라우저 안에만 있고, Chrome을 닫으면 지워져요.
-- 마이크 받아쓰기를 켜면 음성 인식은 Chrome 자체 기능이 처리해요. Tweezer나 LangBoard는 소리를 받지 않아요.
+- 마이크 받아쓰기를 켜면 음성 인식은 Chrome 자체 기능이 처리해요. Tweezer나 LangBoard는 소리를 받지 않아요. 처음에 한 번은 마이크 허용을 위해 작은 탭이 열려요.
 - 광고, 분석, 추적 기능은 전혀 없어요. 문의: 아래 GitHub Issues.
 
 This repository is public; this page is also the privacy policy URL registered for the Chrome Web Store item.
@@ -47,6 +47,8 @@ Nothing in local or session storage is sent anywhere except to the connected Lan
 ## Third-party processing
 
 - **Voice dictation (optional)** — the microphone button uses Chrome's built-in Web Speech API (`webkitSpeechRecognition`). Audio is processed by **Chrome's own speech service**, under Google's handling for that feature — not by Tweezer, not by LangBoard, and never stored by the extension. Dictation can simply not be used; typing always works.
+- **One-time microphone permission** — Chrome never shows its microphone prompt inside a side panel, so the first press of the microphone button offers "마이크 허용하기". It opens the extension's own page (`mic.html`) in a tab; that page opens the microphone for an instant to trigger Chrome's prompt, keeps nothing, and closes itself once the user clicks Allow. The permission can be withdrawn at any time in Chrome's site settings.
+- **Level meter** — while dictating, the panel reads the microphone signal on the device to draw the waveform that confirms the voice is being heard. That audio is analysed locally and never stored or sent by the extension.
 - **Spoken read-back (optional)** — status messages can be read aloud with the browser's local `speechSynthesis` voices; no audio or text leaves the device for this.
 - **Chrome Web Store / Chrome identity** — sign-in uses `chrome.identity` to open the LangBoard OAuth page; the Chrome Web Store itself provides standard install/update services. No other third parties receive data.
 

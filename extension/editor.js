@@ -425,6 +425,7 @@ export function openEditor(mount, { source, crop, highlight = null, shapes: init
   canvas.addEventListener("pointercancel", endPointer);
 
   async function exportImage() {
+    if (!image) return null; // closed while a save was still on its way
     const out = new OffscreenCanvas(frame.width, frame.height);
     const octx = out.getContext("2d");
     octx.drawImage(image, frame.x, frame.y, frame.width, frame.height, 0, 0, frame.width, frame.height);
@@ -453,12 +454,21 @@ export function openEditor(mount, { source, crop, highlight = null, shapes: init
     mount.replaceChildren();
     onClose?.();
   };
+  // Two quick presses of 저장 start two exports; the first closes the editor, so the
+  // second would draw on a released image. One save at a time, and none after closing.
+  let saving = false;
   const save = async () => {
-    commitText();
-    const result = { crop: { ...frame }, shapes: clone(shapes), data_url: await exportImage() };
-    if (disposed) return;
-    await onSave?.(result);
-    close();
+    if (disposed || saving) return;
+    saving = true;
+    try {
+      commitText();
+      const result = { crop: { ...frame }, shapes: clone(shapes), data_url: await exportImage() };
+      if (disposed) return;
+      await onSave?.(result);
+      close();
+    } finally {
+      saving = false;
+    }
   };
   const setTool = (id) => {
     cancelText();
