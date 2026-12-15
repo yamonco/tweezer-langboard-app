@@ -1,10 +1,10 @@
-# Chrome Web Store listing — Tweezer 0.5.0
+# Chrome Web Store listing — Tweezer 0.5.1
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.5.0-store.zip` (no manifest key — the store keeps the
+`dist/tweezer-chrome-0.5.1-store.zip` (no manifest key — the store keeps the
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
@@ -176,6 +176,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.5.0.
+- Icons/logo: reuse the existing store item assets; no change required for 0.5.1.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update.

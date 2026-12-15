@@ -11,6 +11,8 @@ const AUTOSTART_TTL_MS = 2 * 60 * 1000;
 const MIC_PAGE = "mic.html";
 const OPEN_MIC = "tweezer:mic-open";
 const MIC_RESULT = "tweezer:mic-result";
+// Sent to an open panel when the toolbar icon is pressed; the panel resumes picking on that tab.
+const INVOKE_MESSAGE = "tweezer:invoked";
 
 const isFn = (value) => typeof value === "function";
 
@@ -79,6 +81,16 @@ function install(chromeLike, { now = Date.now } = {}) {
       Promise.resolve(sidePanel.open({ windowId: tab.windowId })).catch(() => {});
     } catch {
       // Never let a failed open break the click handler.
+    }
+    // An update, a new tab or a return to a tab takes that access away until
+    // Tweezer is invoked on the tab again. The click just gave it back, so a
+    // panel that is already picking continues on that tab without a second press.
+    const send = chromeLike?.runtime?.sendMessage;
+    if (!isFn(send)) return;
+    try {
+      Promise.resolve(send.call(chromeLike.runtime, { type: INVOKE_MESSAGE, tabId: tab.id, windowId: tab.windowId })).catch(() => {});
+    } catch {
+      // A panel that is not open hears nothing; the next press starts picking there.
     }
   }
 

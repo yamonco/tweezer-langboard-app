@@ -1,6 +1,6 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.5.0 of the Chrome extension "Tweezer".
+Effective for version 0.5.1 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 

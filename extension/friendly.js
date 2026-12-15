@@ -17,7 +17,10 @@ const NETWORK_MESSAGE = /failed to fetch|networkerror/i;
 const ADDRESS_MESSAGE = /discovery|issuer|registration endpoint/i;
 const RECORD_MESSAGE = /getDisplayMedia|Display media|NotAllowedError|permission dismissed|MediaRecorder|Unsupported video type|not supported/i;
 const SIZE_MESSAGE = /too large|exceeds|message length|quota/i;
-const PERMISSION_MESSAGE = /activeTab|Cannot access contents of url|Cannot access|missing host permission|scripting|executeScript/i;
+// Chrome's own pages can never be picked, however the person invokes Tweezer; a
+// web page Tweezer has not been invoked on yet can, once its icon is pressed.
+const CHROME_PAGE_MESSAGE = /chrome:\/\/ URL|Cannot access contents of url "chrome:/i;
+const PERMISSION_MESSAGE = /activeTab|Cannot access contents of|Cannot access|missing host permission|scripting|executeScript/i;
 const PORT_MESSAGE = /The message port closed|Could not establish connection|Receiving end does not exist/i;
 const CANCEL_MESSAGE = /user rejected|cancelled|canceled|AbortError/i;
 // Bare one-word messages thrown by the capture code; matched exactly so they
@@ -102,8 +105,14 @@ export function friendlyError(error, { offline = typeof navigator !== "undefined
   if (status === 413 || SIZE_MESSAGE.test(message)) {
     return { title: "내용이 너무 커요", hint: "영상을 더 짧게 녹화하거나 전체 화면 사진을 빼고 다시 보내 주세요." };
   }
+  if (CHROME_PAGE_MESSAGE.test(message)) {
+    return { title: "이 페이지는 고를 수 없어요", hint: "Chrome의 설정 화면에서는 고를 수 없어요. 일반 웹 페이지를 열어 주세요." };
+  }
+  // Pressing the icon is all that is asked of the person: a panel that is picking
+  // continues by itself once it is pressed, and the other buttons are pressed again
+  // only when their own step is wanted.
   if (PERMISSION_MESSAGE.test(message)) {
-    return { title: "이 페이지는 아직 읽을 수 없어요", hint: "주소창 옆의 Tweezer 아이콘을 한 번 누른 뒤 다시 시도해 주세요." };
+    return { title: "이 페이지는 아직 읽을 수 없어요", hint: "주소창 옆의 Tweezer 아이콘을 한 번 눌러 주세요." };
   }
   if (PORT_MESSAGE.test(message)) {
     return { title: "연결이 끊겼어요", hint: "Tweezer 아이콘을 눌러 패널을 다시 열어 주세요." };

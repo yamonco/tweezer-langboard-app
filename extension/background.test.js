@@ -15,7 +15,7 @@ const AUTOSTART_KEY = "tweezer.autostart";
 // that deepStrictEqual can compare against test-realm literals.
 function makeChrome({ activeTabs, failOpenWithTabId = false } = {}) {
   const plain = (value) => JSON.parse(JSON.stringify(value));
-  const log = { setPanelBehavior: [], open: [], createdMenus: [], stored: [], removed: [] };
+  const log = { setPanelBehavior: [], open: [], createdMenus: [], stored: [], removed: [], sent: [] };
   const sessionStore = new Map();
   const listeners = {};
   const chrome = {
@@ -35,6 +35,7 @@ function makeChrome({ activeTabs, failOpenWithTabId = false } = {}) {
     runtime: {
       onInstalled: { addListener: (fn) => { listeners.installed = fn; } },
       onStartup: { addListener: (fn) => { listeners.startup = fn; } },
+      sendMessage: async (message) => { log.sent.push(plain(message)); },
     },
     sidePanel: {
       setPanelBehavior: async (options) => {
@@ -98,6 +99,16 @@ test("every toolbar click opens the panel and none of them closes it", async () 
   await Promise.resolve();
   assert.deepEqual(log.open, [{ windowId: 7 }, { windowId: 7 }]);
   assert.deepEqual(log.setPanelBehavior, [{ openPanelOnActionClick: false }]);
+});
+
+test("a toolbar click tells an open panel which tab was just given access", async () => {
+  const { chrome, log, listeners } = makeChrome();
+  loadInstall()(chrome, { now: () => 1000 });
+  listeners.action({ id: 42, windowId: 7 });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(log.open, [{ windowId: 7 }]);
+  assert.deepEqual(log.sent, [{ type: "tweezer:invoked", tabId: 42, windowId: 7 }]);
 });
 
 test("a toolbar click without a usable tab or API does not throw", () => {

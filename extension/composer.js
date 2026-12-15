@@ -908,15 +908,29 @@ async function armTab(tab) {
   pinTabs.add(tab.id);
 }
 
+// A tab Tweezer has not been invoked on yet hides its address, so an unknown
+// address is no reason to give up: trying to arm the tab then tells Chrome's own
+// pages, which can never be picked, from web pages that only wait for the icon.
+const unpickable = (tab) => !tab?.id || Boolean(tab.url && !/^https?:/.test(tab.url));
+
+async function armTabById(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (unpickable(tab)) return false;
+  await armTab(tab);
+  return true;
+}
+
 async function armActiveTab() {
   const tab = await activeTab();
-  if (tab?.id && /^https?:/.test(tab.url ?? "")) await armTab(tab);
+  if (unpickable(tab)) return false;
+  await armTab(tab);
+  return true;
 }
 
 async function startPicking() {
   doneEl.hidden = true; // a new round replaces the last success card
   const tab = await activeTab();
-  if (!tab?.id || !/^https?:/.test(tab.url ?? "")) {
+  if (unpickable(tab)) {
     report("웹 페이지를 열면 다시 고를 수 있어요.");
     updateAll();
     return;
@@ -924,9 +938,9 @@ async function startPicking() {
   picking = true;
   try {
     await armTab(tab);
-    report("고치고 싶은 곳을 클릭하거나 드래그로 영역을 그려 주세요. 고르면 설명 상자가 떠요.");
+    report(PICKING_HINT);
   } catch (error) {
-    // Keep picking on: returning to a readable tab re-arms it automatically.
+    // Keep picking on: the toolbar icon, or returning to a readable tab, re-arms it automatically.
     reportError(error, "pick");
   }
   updateAll();
@@ -962,8 +976,25 @@ quickCapture.addEventListener("click", async () => {
   }
 });
 
+// The service worker reports the toolbar press under this name; it mirrors
+// INVOKE_MESSAGE in background.js, which is a classic script and cannot import it.
+const INVOKE_MESSAGE = "tweezer:invoked";
+const PICKING_HINT = "고치고 싶은 곳을 클릭하거나 드래그로 영역을 그려 주세요. 고르면 설명 상자가 떠요.";
+
 // --- Page messages ----------------------------------------------------------------------------
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  // The worker is the one sender without a frame; its address names this extension.
+  const fromWorker = sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("background.js");
+  if (fromWorker && message?.type === INVOKE_MESSAGE) {
+    // The press gave that tab its access back (an update or a tab switch had taken
+    // it), so picking that was waiting there continues without a second press.
+    if (picking && Number.isInteger(message.tabId)) {
+      void armTabById(message.tabId).then((armed) => {
+        if (armed) report(PICKING_HINT);
+      }, (error) => reportError(error, "pick"));
+    }
+    return;
+  }
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0) return;
   const tabId = sender.tab?.id;
   if (message.type === "recording:action") {
@@ -1012,7 +1043,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 async function onActiveTabChanged() {
   await refreshSiteMapping({ autoSelectBoard: items.length === 0 });
   // Picking continues across tabs so one card can collect elements from several pages.
-  if (picking) await armActiveTab().catch(() => {});
+  // A tab without access says so here; it used to fail silently and take the next click with it.
+  if (picking) await armActiveTab().catch((error) => reportError(error, "pick"));
 }
 
 chrome.tabs.onActivated.addListener(() => {

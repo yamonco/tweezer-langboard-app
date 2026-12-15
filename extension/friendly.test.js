@@ -55,7 +55,9 @@ test("friendlyError translates known failures into plain Korean", () => {
   const cannotConnect = { title: "LangBoard에 연결하지 못했어요", hint: "주소를 다시 확인하고 인터넷이 연결돼 있는지 봐 주세요." };
   const recording = { title: "화면 기록을 시작하지 못했어요", hint: "화면 공유 창이 뜨면 '공유'를 눌러 주세요. 계속 안 되면 사진으로만 보내 주세요." };
   const featureMissing = { title: "이 LangBoard에서는 쓸 수 없는 기능이에요", hint: "관리자에게 문의해 주세요." };
-  const cannotReadPage = { title: "이 페이지는 아직 읽을 수 없어요", hint: "주소창 옆의 Tweezer 아이콘을 한 번 누른 뒤 다시 시도해 주세요." };
+  // Only the icon press is asked for: a panel that is picking continues by itself once it is pressed.
+  const cannotReadPage = { title: "이 페이지는 아직 읽을 수 없어요", hint: "주소창 옆의 Tweezer 아이콘을 한 번 눌러 주세요." };
+  const chromePage = { title: "이 페이지는 고를 수 없어요", hint: "Chrome의 설정 화면에서는 고를 수 없어요. 일반 웹 페이지를 열어 주세요." };
   const photoFailed = { title: "화면 사진을 찍지 못했어요", hint: "페이지를 조금 스크롤한 뒤 다시 눌러 주세요." };
   const reconnect = { title: "연결이 끊겼어요", hint: "Tweezer 아이콘을 눌러 패널을 다시 열어 주세요." };
   const cases = [
@@ -88,7 +90,12 @@ test("friendlyError translates known failures into plain Korean", () => {
     ["NotAllowedError name", fail("The user has exited the share screen.", { name: "NotAllowedError" }), {}, recording],
     ["unsupported code", langboard("This host does not offer app cards.", { code: "unsupported" }), {}, featureMissing],
     ["activeTab wording", new Error("Either the '<all_urls>' or 'activeTab' permission is required."), {}, cannotReadPage],
-    ["host permission wording", new Error('Cannot access contents of url "chrome://settings/". Extension manifest must request permission to access the respective host.'), {}, cannotReadPage],
+    // Wordings checked against Chrome 159 on 2026-12-15. They tell a web page Tweezer
+    // has not been invoked on yet, which one press of the icon unlocks, from Chrome's
+    // own pages, which can never be picked.
+    ["a web page without access, as Chrome words it", new Error("Cannot access contents of the page. Extension manifest must request permission to access the respective host."), {}, cannotReadPage],
+    ["Chrome's own page, as Chrome words it", new Error("Cannot access a chrome:// URL"), {}, chromePage],
+    ["Chrome's own page, older wording", new Error('Cannot access contents of url "chrome://settings/". Extension manifest must request permission to access the respective host.'), {}, chromePage],
     // A capture hiccup is never mistaken for a permission or upload problem.
     ["tab_inactive is not a permission problem", new Error("tab_inactive"), {}, { title: "페이지가 바뀌었어요", hint: "원래 페이지로 돌아가 다시 골라 주세요." }],
     ["page_changed", new Error("page_changed"), {}, { title: "페이지가 달라졌어요", hint: "다시 골라 주세요." }],

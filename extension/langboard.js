@@ -8,7 +8,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // Mirrors the Langboard app key bounds.
 const appKeyPattern = /^[a-z][a-z0-9_-]{0,31}$/;
 const appName = "Tweezer";
-export const appVersion = "0.5.0";
+export const appVersion = "0.5.1";
 const oauthPath = "/mcp/oauth";
 // Mirrors the Langboard replace_card_description input bound.
 const descriptionLimit = 32000;

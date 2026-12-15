@@ -94,10 +94,10 @@ Tweezer is already a public store item — ID
 계획. Do not create a new item; upload updates to the same one to keep the
 identity and ratings.
 
-1. Upload `dist/tweezer-chrome-0.5.0-store.zip` — the key-stripped variant — to
-   the existing item. Confirm the printed version (0.5.0) and that the store ID
+1. Upload `dist/tweezer-chrome-0.5.1-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.5.1) and that the store ID
    still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
-2. **Store listing**: paste the 0.5.0 copy from
+2. **Store listing**: paste the 0.5.1 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
    experience (pick, confirm sheet, completion screen), and version notes.
@@ -115,7 +115,12 @@ identity and ratings.
    each pick as the card's own metadata, fills the panel with a picture of the
    send while it is on its way, leaves only the result on screen after it, and
    presents the title and detail boxes as single rounded fields with the
-   microphone inside.
+   microphone inside. 0.5.1 fixes picking right after an update: a page that
+   was being picked when the update landed no longer keeps taking the person's
+   clicks, a page Tweezer has not been invoked on yet is named as such with the
+   toolbar icon as the one thing to press, and that press continues the picking
+   by itself. It also tells Chrome's own pages, which can never be picked, from
+   web pages.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use

@@ -74,6 +74,28 @@ if (!scope.tweezerController) {
     }
   };
 
+  // After the extension is updated or reloaded, this copy of the script stays in the page but can no longer reach the panel. Left alone it would keep taking the person's clicks and hold its picture of an earlier pick over the page, so the first event it sees makes it take everything down and stay quiet; the copy the panel injects next then has the page to itself.
+  let retired = false;
+  const detached = () => {
+    if (retired) return true;
+    if (chrome.runtime?.id) return false;
+    retired = true;
+    picking = false;
+    recording = false;
+    closePopover();
+    stopHover();
+    removeBanner();
+    removeToast();
+    for (const id of [...pins.keys()]) removePin(id);
+    // The pin layer is found through the page, so an empty one goes and the next copy starts clean.
+    const layer = document.querySelector(":root > [data-tweezer-pins]");
+    if (layer && !layer.childElementCount) layer.remove();
+    removeEventListener("input", onRecordingInput, true);
+    removeEventListener("scroll", scheduleRelayout, true);
+    removeEventListener("resize", scheduleRelayout);
+    return true;
+  };
+
   // The microphone permission is the extension's, not this page's, and Chrome
   // shows no prompt for it here: the panel answers "denied", and the next mic
   // click asks the service worker for the permission tab instead. The message
@@ -585,6 +607,7 @@ if (!scope.tweezerController) {
     };
 
     const highlight = (event) => {
+      if (detached()) return;
       // While a pick's screenshot is in flight, or a drag is being drawn, nothing of ours may appear.
       if (pickPending || drag) return hide();
       if (isOwnUi(event.target) || !(event.target instanceof Element)) return hide();
@@ -648,6 +671,7 @@ if (!scope.tweezerController) {
     };
 
     const choose = (event) => {
+      if (detached()) return;
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       if (isOwnUi(event.target)) {
         // Clicking a numbered pin reopens that item's comment.
@@ -687,6 +711,7 @@ if (!scope.tweezerController) {
     // Press, move and release on the page: a movement of a few pixels or more
     // draws a region; anything less stays a click on what is under the pointer.
     const down = (event) => {
+      if (detached()) return;
       if (event.button !== 0 || event.pointerType === "touch") return;
       if (!(event.target instanceof Element) || isOwnUi(event.target) || pickPending) return;
       // No text selection or native drag may start underneath the rectangle.
@@ -694,11 +719,13 @@ if (!scope.tweezerController) {
       drag = { x: event.clientX, y: event.clientY };
     };
     const move = (event) => {
+      if (detached()) return;
       if (!drag) return;
       const box = dragRect(drag, event);
       if (box.width >= DRAG_MIN && box.height >= DRAG_MIN) drawDragBox(box);
     };
     const up = (event) => {
+      if (detached()) return;
       const start = drag;
       drag = null;
       if (!start) return;
@@ -707,6 +734,7 @@ if (!scope.tweezerController) {
       if (box.width >= DRAG_MIN && box.height >= DRAG_MIN) pickRegion(box);
     };
     const cancelDrag = () => {
+      if (detached()) return;
       drag = null;
       hideDragBox();
     };
@@ -747,6 +775,7 @@ if (!scope.tweezerController) {
   }
 
   function cancel(event) {
+    if (detached()) return;
     if (event.key !== "Escape" || !hover || popover) return;
     event.preventDefault();
     finishPick();
@@ -841,7 +870,8 @@ if (!scope.tweezerController) {
     }
   });
 
-  addEventListener("input", (event) => {
+  const onRecordingInput = (event) => {
+    if (detached()) return;
     if (!recording || !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)) return;
     const field = event.target;
     const name = field.name || field.id || "";
@@ -850,13 +880,15 @@ if (!scope.tweezerController) {
     const action = { type: "input", tag: field.localName, name, length: field.value.length };
     if (includeValues) action.payload = sensitive ? "[redacted]" : field.value;
     send({ type: "recording:action", action });
-  }, true);
+  };
 
   let relayoutFrame = 0;
   const scheduleRelayout = () => {
+    if (detached()) return;
     cancelAnimationFrame(relayoutFrame);
     relayoutFrame = requestAnimationFrame(relayout);
   };
+  addEventListener("input", onRecordingInput, true);
   addEventListener("scroll", scheduleRelayout, true);
   addEventListener("resize", scheduleRelayout);
 
