@@ -11,21 +11,24 @@ Tweezer is maintained in this public repository and consumed by Langboard throug
 - Package build: `python3 scripts/build_package.py`
 - Extension build: `npm run build:extension`
 
-The Langboard server catalog must pin the exact Tweezer tag, release asset name, repository, and SHA-256 digest. The server repository owns that projection. This repository does not copy Langboard server catalog code and does not depend on Goldenbase.
+The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackages.py`) pins the repository, one fixed asset name and the release tag; the server downloads the asset from the GitHub release, checks the asset digest and requires the package declaration to carry the same key and version. This repository does not copy Langboard server catalog code and does not depend on Goldenbase.
 
 ## Release checks
 
-Release `0.1.3` uses the shared Langboard `card.presentation.v1` contract.
-App-owned element feedback cards identify themselves with
-`app.tweezer.element_feedback` and the purple `🟣` marker.
+The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
+Release `0.2.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `resources.read`
+and `attachments.write` (the owning app attaches its evidence). App-owned element feedback cards identify
+themselves with `app.<app-key>.element_feedback` — `app.tweezer.element_feedback` for this package — and
+the purple `🟣` marker.
 
 ## Administrator installation
 
-The official catalog release for this interaction capture and status polling revision points to `yamonco/tweezer-langboard-app`, release `v0.1.5`, asset `tweezer-0.1.5.zip`. The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
+The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.0`, asset `langboard-app-tweezer.zip`
+(the build writes the same bytes as `tweezer-0.2.0.zip`). The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
 
-1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read` and `resources.read` capabilities.
+1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `resources.read` and `attachments.write` capabilities.
 2. Grant Tweezer to the target board and select one approved `site` resource.
-3. Issue a board-scoped connection credential. Enter it into the open extension panel only.
+3. Issue a connection credential. Enter it into the open extension panel only; it lasts at most 24 hours.
 
 Customer acceptance requires native OAuth, board and site selection, one selected page element, both reviewed captures, one created `app.tweezer.element_feedback` card and two readable attachment records.
 

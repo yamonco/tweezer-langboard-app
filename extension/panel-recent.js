@@ -1,16 +1,8 @@
-// "내가 보낸 문의": the last five cards, each with a plain-language status
-// chip. States seen while polling stay in memory so older rows keep theirs.
-import { friendlyCardState } from "./friendly.js";
-
+// "내가 보낸 문의": the last five cards with a link to each one.
 const STORAGE_KEY = "tweezer.recentCards";
 const MAX_ENTRIES = 5;
-const WAITING = Object.freeze({ label: "접수됐어요", tone: "waiting" });
-
-const chipClass = (tone) => (tone === "done" ? "badge-success" : tone === "working" ? "badge-info" : "badge-warning");
 
 export function createRecentCards({ section, list }) {
-  const states = new Map();
-
   async function read() {
     try {
       const stored = await chrome.storage?.local?.get(STORAGE_KEY);
@@ -35,17 +27,13 @@ export function createRecentCards({ section, list }) {
       const label = document.createElement("span");
       label.className = "truncate";
       label.textContent = entry.title || entry.cardUid;
-      const chip = document.createElement("span");
-      const state = states.get(entry.cardUid) ?? WAITING;
-      chip.className = `badge badge-sm shrink-0 ${chipClass(state.tone)}`;
-      chip.textContent = state.label;
       const link = document.createElement("a");
       link.className = "link link-primary shrink-0";
       link.href = entry.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = "열기 ↗";
-      li.append(label, chip, link);
+      li.append(label, link);
       return li;
     }));
   }
@@ -63,16 +51,8 @@ export function createRecentCards({ section, list }) {
     try {
       await chrome.storage?.local?.remove(STORAGE_KEY);
     } catch { /* best effort */ }
-    states.clear();
     await render();
   }
 
-  // Remember a polled card's state and return it for the status line.
-  function noteState(cardUid, card) {
-    const state = friendlyCardState(card);
-    states.set(cardUid, state);
-    return state;
-  }
-
-  return { render, push, clear, noteState };
+  return { render, push, clear };
 }

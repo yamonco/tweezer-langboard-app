@@ -1,3 +1,4 @@
+import { blobToDataUrl, bytesToDataUrl } from "./base64.js";
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const digest = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -35,10 +36,6 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
   const image = async (blob, kind, width, height, reason = "none") => {
     if (blob.size > 6 * 1024 * 1024) return captureFailure(kind, "memory_limit");
     const bytes = await blob.arrayBuffer();
-    let binary = "";
-    for (let offset = 0; offset < bytes.byteLength; offset += 8192) {
-      binary += String.fromCharCode(...new Uint8Array(bytes, offset, Math.min(8192, bytes.byteLength - offset)));
-    }
     return {
       kind,
       status: reason === "none" ? "complete" : "partial",
@@ -48,7 +45,7 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
       height,
       bytes: bytes.byteLength,
       sha256: await digest(bytes),
-      data_url: `data:image/jpeg;base64,${btoa(binary)}`,
+      data_url: await bytesToDataUrl("image/jpeg", bytes),
     };
   };
   const shot = async () => {
@@ -175,14 +172,7 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
   return result;
 }
 
-const toDataUrl = async (blob) => {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.byteLength; offset += 8192) {
-    binary += String.fromCharCode(...new Uint8Array(bytes, offset, Math.min(8192, bytes.byteLength - offset)));
-  }
-  return `data:${blob.type};base64,${btoa(binary)}`;
-};
+const toDataUrl = (blob) => blobToDataUrl(blob);
 
 // A decoded screenshot. `viewport` is the CSS size it was taken at, so bitmap
 // pixels map back to element rectangles reported by the content script.

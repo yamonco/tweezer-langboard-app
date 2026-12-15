@@ -76,6 +76,15 @@ selected board. The signed-in person's Langboard account needs card update
 permission to attach screenshots to the created card. Do not publish or share
 connection credentials.
 
+## Publish through the LangBoard official catalog
+
+The LangBoard catalog downloads one fixed asset from this repository's public
+GitHub release: `langboard-app-tweezer.zip` (written by `build_package.py`), from a
+stable tag such as `v0.2.0`, with the package key `tweezer` and the same version as
+the tag. The catalog entry itself (`OFFICIAL_APPS` in the server's
+`OfficialAppPackages.py`) is owned by the LangBoard repository; see
+[catalog-release.md](catalog-release.md).
+
 ## Publish through the Chrome Web Store
 
 Tweezer is already a public store item — ID
@@ -83,17 +92,21 @@ Tweezer is already a public store item — ID
 계획. Do not create a new item; upload updates to the same one to keep the
 identity and ratings.
 
-1. Upload `dist/tweezer-chrome-0.4.1-store.zip` — the key-stripped variant — to
-   the existing item. Confirm the printed version (0.4.1) and that the store ID
+1. Upload `dist/tweezer-chrome-0.4.2-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.4.2) and that the store ID
    still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
-2. **Store listing**: paste the 0.4.1 copy from
+2. **Store listing**: paste the 0.4.2 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
    experience (pick, confirm sheet, completion screen), and version notes.
    0.4.1 fixes voice on a fresh install: Chrome shows no microphone prompt inside
    a side panel, so the first mic press offers "마이크 허용하기" (a one-time
-   permission tab), and dictation shows a live level meter and a no-sound hint. It
-   also stops a quick double press of the editor's 저장 from logging an error.
+   permission tab), and dictation shows a live level meter and a no-sound hint.
+   0.4.2 fixes attachments on current LangBoard hosts (`upload_card_attachment`
+   with the required request UUID), adds drag-to-select regions, shows the result
+   card at the top after sending, and gives the panel a 초기화면 button and a stop
+   button while dictating. It also stops a quick double press of the editor's 저장
+   from logging an error.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use
@@ -116,6 +129,7 @@ Release checklist before every upload:
 node --test extension/*.test.js
 npm run build:extension
 python3 scripts/package_extension.py
+python3 scripts/build_package.py
 python3 scripts/validate_package.py
 git diff --check
 ```

@@ -7,11 +7,11 @@ Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users
 **End users**
 
 - Three-step flow — 고르기 → 설명하기 → 보내기 — with the big button always leading to the next step.
-- On-page picking: banner guidance ("고치고 싶은 곳을 클릭하세요"), a hover badge, and a pick-confirmation toast; screenshots are clean (Tweezer UI is hidden while capturing).
-- Cropped, annotated element screenshots; optional full-page overview; optional screen recording (compact WebM, ≤60 s / ≤4 MB, plus a storyboard JPEG).
-- Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages. Chrome shows no microphone prompt inside a side panel, so the first mic press offers "마이크 허용하기", which opens a one-time permission tab; while dictating, a live level meter shows the voice is being heard, and six silent seconds bring a plain hint.
+- On-page picking: banner guidance ("클릭으로 고르거나 드래그로 영역 그리기"), a hover badge, and a pick-confirmation toast; click an element, or drag a rectangle around an area (no element or selector needed). Screenshots are clean (Tweezer UI is hidden while capturing).
+- Cropped, annotated screenshots of what was picked ("지금 화면 통째로 담기" captures the whole view); full-page overview on by default (untick to leave it out); optional screen recording (compact WebM, ≤60 s / ≤4 MB, plus a storyboard JPEG) started from the same row as the other pick buttons.
+- Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages. Chrome shows no microphone prompt inside a side panel, so the first mic press offers "마이크 허용하기", which opens a one-time permission tab; while dictating, a live level meter shows the voice is being heard, the microphone button becomes the stop button (■), and six silent seconds bring a plain hint.
 - Quick phrase chips, auto-suggested card title, and a confirm-before-send sheet listing exactly what will be sent (on by default, can be switched off).
-- Reassuring "보냈어요!" completion screen with the card link; "내가 보낸 문의" shows status in plain words.
+- Reassuring "보냈어요!" completion card shown at the top of the panel right after sending, with the form cleared; "새 문의하기" and the header's "초기화면" return to an empty report; "내가 보낸 문의" lists the last five cards.
 - Auto-save: picked items and typed text survive an accidental panel close (session storage, largest screenshots dropped first near quota).
 - Follow-up: "이어서 설명 보내기" appends a dated note to the last card when the server supports description updates.
 - One-action start: toolbar click, right-click "Tweezer로 문의하기", or Ctrl/Cmd+Shift+Y opens the panel and starts picking; the toolbar click never closes the panel by accident.
@@ -51,8 +51,8 @@ Point Tweezer at your own LangBoard instance instead of the publisher's default 
 
 - **HTTPS only** — the extension rejects non-https origins.
 - **OAuth discovery** — `GET /.well-known/oauth-authorization-server/mcp/oauth` must advertise issuer, registration, authorization, and token endpoints on the same origin under `/mcp/oauth`; dynamic public-client registration and PKCE S256 must be enabled.
-- **MCP stream** — `GET /mcp/oauth/stream` is the MCP endpoint Tweezer connects to with the user's access token (board discovery, card creation, attachment upload and readback).
-- **App endpoints** — `GET /apps/v1/boards/{board}/resources` and `POST|GET /apps/v1/boards/{board}/cards` for app-owned card reads and creation.
+- **MCP stream** — `/mcp/oauth/stream` is the MCP endpoint Tweezer connects to with the user's access token (board discovery, card creation, `upload_card_attachment` with a request UUID, attachment readback).
+- **App endpoints** (connection credential) — `GET /apps/v1/identity`, `GET /apps/v1/boards/{board}/resources`, `POST|GET /apps/v1/boards/{board}/cards`, and `POST /apps/v1/boards/{board}/cards/{card}/attachments/{file_key}` for app-owned cards and their attachments (`attachments.write`).
 
 Users connect by typing the server address manually, or by pressing **서버 확인** (a discovery-based check that the address really is a LangBoard), or — zero typing — by opening a setup link:
 
@@ -65,7 +65,7 @@ chrome-extension://ipfidfcpmmjbeeejfiidbalbaholffio/setup.html#server=https://ap
 ## For elderly users (3 steps)
 
 1. Click the Tweezer icon (or right-click the page → "Tweezer로 문의하기").
-2. Click the spot to fix on the page, then talk or tap a ready-made sentence.
+2. Click the spot to fix on the page, or drag a box around it, then talk or tap a ready-made sentence.
 3. Check the summary and press 보내기 — the card link appears when it is sent.
 
 ## For developers
@@ -86,9 +86,10 @@ Module map:
 
 | Module | Role |
 | --- | --- |
-| `extension/composer.js` | Panel flow: connect, board pick, payload list, submit, card polling. |
-| `extension/content.js` | On-page picker, banner/badge/toast, comment box with mic and chips, interaction log. |
+| `extension/composer.js` | Panel flow: connect, board pick, payload list, submit, result card, new-report reset. |
+| `extension/content.js` | On-page picker (click, or drag a region), banner/badge/toast, comment box with mic and chips, interaction log. |
 | `extension/capture.js` | Viewport and full-page capture, cropping, highlight drawing. |
+| `extension/base64.js` | File bytes as data URLs (FileReader; the Buffer route under Node tests). |
 | `extension/editor.js` | Annotation of picked crops (arrow, pen, crop frame). |
 | `extension/langboard.js` | OAuth PKCE, MCP client, app endpoints, card-description markdown. |
 | `extension/speech.js` | Dictation (webkitSpeechRecognition) and spoken read-back (speechSynthesis). |

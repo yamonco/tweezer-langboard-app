@@ -3,8 +3,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { apiOrigin, deriveUiOrigin } from "./origins.js";
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Mirrors the Langboard app attachment file_key and app key bounds.
+const fileKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const appKeyPattern = /^[a-z][a-z0-9_-]{0,31}$/;
+const uploadTimeoutMs = 120000;
 const appName = "Tweezer";
-const appVersion = "0.4.1";
+const appVersion = "0.4.2";
 const oauthPath = "/mcp/oauth";
 // Mirrors the Langboard replace_card_description input bound.
 const descriptionLimit = 32000;
@@ -24,6 +29,18 @@ export const TWEEZER_CARD_PRESENTATION = Object.freeze({
 
 export function isNativeUid(value) {
   return uidPattern.test(value ?? "");
+}
+
+/**
+ * Display identity of a Tweezer card. Langboard only accepts a presentation
+ * key under the installed app's own key, so the marker follows the app key the
+ * connection reports instead of a name baked into the extension.
+ */
+export function cardPresentation(appKey = "tweezer") {
+  if (appKeyPattern.test(appKey ?? "") === false) {
+    throw new LangboardError("The app connection reported an invalid app key.", { code: "invalid_connection" });
+  }
+  return { ...TWEEZER_CARD_PRESENTATION, key: `app.${appKey}.element_feedback` };
 }
 
 export class LangboardError extends Error {
@@ -76,7 +93,7 @@ const elementLines = (selection) => {
   if (pageUrl) lines.push(`- **페이지**: ${pageUrl}`);
   if (selection.page_title) lines.push(`- **문서 제목**: ${selection.page_title}`);
   if (selection.selector) lines.push(`- **CSS 선택자**: \`${selection.selector}\``);
-  else if (selection.tag && selection.tag !== "page") lines.push(`- **요소**: \`${selection.tag}\``);
+  else if (selection.tag && selection.tag !== "page" && selection.tag !== "region") lines.push(`- **요소**: \`${selection.tag}\``);
   if (selection.rect && Number.isFinite(selection.rect.width) && Number.isFinite(selection.rect.height)) {
     const w = Math.round(selection.rect.width);
     const h = Math.round(selection.rect.height);
@@ -121,7 +138,8 @@ export function formatPayloadMarkdown({ feedback = "", items = [], actions = [],
   if (Array.isArray(items) && items.length > 0) {
     const blocks = items.map(({ selection = {}, comment = "", attachment = "" } = {}, index) => {
       const preview = String(selection.text ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
-      const title = selection.tag === "page" ? "현재 화면" : `\`<${selection.tag ?? "요소"}>\`${preview ? ` ${preview}` : ""}`;
+      const named = { page: "현재 화면", region: "드래그해서 고른 영역" }[selection.tag];
+      const title = named ?? `\`<${selection.tag ?? "요소"}>\`${preview ? ` ${preview}` : ""}`;
       const note = String(comment ?? "").trim();
       return [
         `#### ${index + 1}. ${title}`,
@@ -155,11 +173,11 @@ export function formatPayloadMarkdown({ feedback = "", items = [], actions = [],
   return parts.join("\n\n").trim() || "Tweezer에서 캡처한 피드백입니다.";
 }
 
-async function request(url, options = {}) {
+async function request(url, { timeout = 20000, ...options } = {}) {
   let response;
   try {
     response = await fetch(url, {
-      ...options, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
+      ...options, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(timeout),
     });
   } catch (error) {
     throw new LangboardError("Langboard could not be reached.", { code: "network_error", cause: error });
@@ -173,6 +191,27 @@ async function request(url, options = {}) {
     throw new LangboardError(`Langboard returned HTTP ${response.status}.${detail}`, { status: response.status, code });
   }
   return body;
+}
+
+// The app endpoints answer to the connection credential, not to the user's
+// sign-in: a rejection there is about the credential or the board's grant, so
+// it must never read as an expired sign-in session.
+async function appRequest(url, connectionCredential, options) {
+  try {
+    return await request(url, {
+      ...options,
+      headers: { Authorization: `Bearer ${connectionCredential}`, ...(options?.headers ?? {}) },
+    });
+  } catch (error) {
+    if (!(error instanceof LangboardError)) throw error;
+    if (error.status === 401) {
+      throw new LangboardError("The app connection credential was rejected.", { status: 401, code: "app_credential", cause: error });
+    }
+    if (error.status === 403) {
+      throw new LangboardError("The board did not authorize this app request.", { status: 403, code: "app_denied", cause: error });
+    }
+    throw error;
+  }
 }
 
 function base64url(bytes) {
@@ -304,18 +343,14 @@ function attachmentRejection(text) {
 }
 
 /**
- * update_card for attachments, with upload-specific rejection codes the panel
- * can translate (size limit vs. media type). Everything else behaves exactly
+ * upload_card_attachment, with upload-specific rejection codes the panel can
+ * translate (size limit vs. media type). Everything else behaves exactly
  * like call().
  */
-async function callAttachmentTool(client, name, args) {
-  return unwrapAttachmentResult(name, await rawAttachmentCall(client, name, args));
-}
-
-async function rawAttachmentCall(client, name, args) {
+async function callAttachmentTool(client, args) {
   let result;
   try {
-    result = await client.callTool({ name, arguments: args });
+    result = await client.callTool({ name: "upload_card_attachment", arguments: args });
   } catch (error) {
     const status = Number(error?.status ?? error?.cause?.status ?? 0);
     if (status === 401 || status === 403) {
@@ -323,35 +358,15 @@ async function rawAttachmentCall(client, name, args) {
     }
     throw attachmentRejection(`${status} ${error?.message ?? ""}`) ?? error;
   }
-  return result;
-}
-
-function unwrapAttachmentResult(name, result) {
   if (result.isError) {
     const text = result.content?.find((item) => item.type === "text")?.text ?? "";
     if (/401|403|unauthori[sz]ed|forbidden|expired/i.test(text)) {
       throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { code: "auth_expired", status: 401 });
     }
     throw attachmentRejection(text)
-      ?? new LangboardError(`Langboard rejected ${name}. Check your board permissions or sign in again.`, { code: "native_command_rejected", detail: text });
+      ?? new LangboardError("Langboard rejected the attachment upload. Check your board permissions or sign in again.", { code: "native_command_rejected", detail: text });
   }
   return result.structuredContent ?? JSON.parse(result.content.find((item) => item.type === "text")?.text ?? "null");
-}
-
-// Upload request UUIDs are remembered per filename: once a host requires
-// request_uid, retries of the same logical upload must replay one stable
-// identity (the server treats a reused id with other content as a conflict).
-const uploadRequestIds = new Map();
-const uploadRequestIdLimit = 200;
-
-function uploadRequestId(filename) {
-  let id = uploadRequestIds.get(filename);
-  if (!id) {
-    id = crypto.randomUUID();
-    if (uploadRequestIds.size >= uploadRequestIdLimit) uploadRequestIds.delete(uploadRequestIds.keys().next().value);
-    uploadRequestIds.set(filename, id);
-  }
-  return id;
 }
 
 // The server bounds one description fragment at 8000 chars; 8 pages cover the
@@ -440,21 +455,32 @@ export class LangboardSession {
     return { card_uid: cardUid, created: result?.created !== false };
   }
 
+  // The identity behind a connection credential; it also says which app key the
+  // host installed, which the card's presentation key has to follow.
+  async appIdentity(connectionCredential) {
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    const result = await appRequest(`${this.origin}/apps/v1/identity`, connectionCredential);
+    if (appKeyPattern.test(result?.app_key ?? "") === false) throw new LangboardError("Langboard returned an invalid app identity.", { code: "invalid_connection" });
+    return result;
+  }
+
   async listResources(connectionCredential, board, { limit = 25, after } = {}) {
     requireUid(board, "Board");
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new LangboardError("Resource page limit must be between 1 and 50.", { code: "invalid_page" });
     const params = new URLSearchParams({ limit: String(limit) });
     if (after) params.set("after", requireUid(after, "Resource cursor"));
-    const result = await request(`${this.origin}/apps/v1/boards/${board}/resources?${params}`, {
-      headers: { Authorization: `Bearer ${connectionCredential}` },
-    });
+    const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/resources?${params}`, connectionCredential);
     if (!Array.isArray(result?.items) || typeof result.connection_uid !== "string" || !(result.next_cursor === null || typeof result.next_cursor === "string")) {
       throw new LangboardError("Langboard returned an invalid resource page.", { code: "invalid_resources" });
     }
     return result;
   }
 
+  /**
+   * An app-owned card. The host accepts the presentation key only under the
+   * installed app's own key, so the identity is read from the credential first.
+   */
   async createAppCard(connectionCredential, board, issue) {
     requireUid(board, "Board");
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
@@ -462,9 +488,17 @@ export class LangboardSession {
     requireUid(issue.resource_uid, "Resource");
     if (typeof issue.external_id !== "string" || !issue.external_id || issue.external_id.length > 200) throw new LangboardError("A stable external card identity is required.", { code: "invalid_card" });
     if (typeof issue.title !== "string" || !issue.title.trim() || issue.title.length > 200) throw new LangboardError("A card title is required.", { code: "invalid_card" });
-    const result = await request(`${this.origin}/apps/v1/boards/${board}/cards`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${connectionCredential}` },
-      body: JSON.stringify(issue),
+    const { app_key: appKey } = await this.appIdentity(connectionCredential);
+    const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/cards`, connectionCredential, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        resource_uid: issue.resource_uid,
+        external_id: issue.external_id,
+        title: issue.title,
+        description: issue.description,
+        card_type: "element_feedback",
+        presentation: cardPresentation(appKey),
+      }),
     });
     if (!isNativeUid(result?.card_uid) || typeof result.created !== "boolean") {
       throw new LangboardError("Card creation receipt was unavailable. Read the original external ID before retrying.", { code: "unknown_mutation" });
@@ -477,26 +511,54 @@ export class LangboardSession {
     requireUid(card, "Card");
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 16000) throw new LangboardError("Invalid card read window.", { code: "invalid_page" });
-    return request(`${this.origin}/apps/v1/boards/${board}/cards/${card}?offset=${offset}&limit=${limit}`, {
-      headers: { Authorization: `Bearer ${connectionCredential}` },
-    });
+    return appRequest(`${this.origin}/apps/v1/boards/${board}/cards/${card}?offset=${offset}&limit=${limit}`, connectionCredential);
   }
 
+  /**
+   * Native attachment upload. The host requires a caller-generated request
+   * UUID, replays an identical retry, and answers a file whose bytes already
+   * exist on the card with a confirmation token: the same call is repeated
+   * once with the explicit "add" decision.
+   */
   async uploadAttachment(board, card, filename, fileDataBase64, { requestUuid } = {}) {
     requireUid(board, "Board");
     requireUid(card, "Card");
     if (!filename || typeof filename !== "string" || !fileDataBase64 || typeof fileDataBase64 !== "string") throw new LangboardError("Attachment filename and data are required.", { code: "invalid_attachment" });
-    const args = { project_uid: board, card_uid: card,
-      change: { action: "attachment_upload", filename, file_data_base64: fileDataBase64 } };
-    const first = await rawAttachmentCall(this.client, "update_card", args);
-    const text = first.isError ? first.content?.find((item) => item.type === "text")?.text ?? "" : "";
-    if (first.isError && /request_uid/i.test(text)) {
-      // Newer hosts require an idempotent request_uid. That validation reject
-      // never dispatched, so exactly one retry with a stable identity is safe.
-      args.change.request_uid = requestUuid || uploadRequestId(filename);
-      return callAttachmentTool(this.client, "update_card", args);
+    if (!uuidPattern.test(requestUuid ?? "")) throw new LangboardError("An upload request UUID is required.", { code: "invalid_attachment" });
+    const args = { project_uid: board, card_uid: card, filename, file_data_base64: fileDataBase64, request_uid: requestUuid };
+    const first = await callAttachmentTool(this.client, args);
+    if (!first?.confirmation_required) return first;
+    return callAttachmentTool(this.client, {
+      ...args, duplicate_action: "add", confirmation_token: first.confirmation_token,
+    });
+  }
+
+  /**
+   * Attachment of an app-owned card, sent by the owning app connection. The
+   * host checks the bytes against the declared SHA-256 and size, and answers
+   * an already stored file_key with the same receipt instead of a second copy.
+   */
+  async uploadAppAttachment(connectionCredential, board, card, fileKey, blob, filename = fileKey) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    if (fileKeyPattern.test(fileKey ?? "") === false) throw new LangboardError("An attachment file key is required.", { code: "invalid_attachment" });
+    if (typeof blob?.arrayBuffer !== "function" || typeof blob.size !== "number" || blob.size <= 0) throw new LangboardError("Attachment file data is required.", { code: "invalid_attachment" });
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const body = new FormData();
+    body.append("attachment", blob, filename);
+    body.append("sha256", sha256);
+    body.append("byte_size", String(blob.size));
+    const result = await appRequest(
+      `${this.origin}/apps/v1/boards/${board}/cards/${card}/attachments/${encodeURIComponent(fileKey)}`,
+      connectionCredential,
+      { method: "POST", body, timeout: uploadTimeoutMs },
+    );
+    if (typeof result?.created !== "boolean" || result.receipt?.available !== true || !isNativeUid(result.receipt?.attachment_uid)) {
+      throw new LangboardError("Attachment upload receipt was unavailable. Read the card before retrying.", { code: "unknown_mutation" });
     }
-    return unwrapAttachmentResult("update_card", first);
+    return result;
   }
 
   /**

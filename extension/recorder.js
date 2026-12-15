@@ -1,6 +1,7 @@
 // Headless screen-recording pipeline for the panel: a size- and duration-bounded
 // re-encode of a getDisplayMedia stream plus a JPEG storyboard for the card.
 // Everything DOM-related is injectable so the logic runs under plain Node tests.
+import { bytesToDataUrl } from "./base64.js";
 
 export const RECORD_LIMITS = Object.freeze({
   maxSeconds: 60,
@@ -334,17 +335,9 @@ async function readBlobBytes(blob) {
   throw new Error("지원하지 않는 첨부 데이터입니다.");
 }
 
-// Chunked so multi-MB videos never hit the argument-count or string limits.
 export async function recordingToDataUrl(blob) {
   const type = typeof blob?.type === "string" && blob.type ? blob.type : "application/octet-stream";
-  const bytes = await readBlobBytes(blob);
-  const parts = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 8192))));
-  }
-  const binary = parts.join("");
-  const base64 = typeof btoa === "function" ? btoa(binary) : Buffer.from(binary, "binary").toString("base64");
-  return `data:${type};base64,${base64}`;
+  return bytesToDataUrl(type, await readBlobBytes(blob));
 }
 
 const defaultCreateObjectUrl = (blob) => {

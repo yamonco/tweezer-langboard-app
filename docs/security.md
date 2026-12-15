@@ -1,6 +1,6 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.4.1 of the Chrome extension "Tweezer".
+Effective for version 0.4.2 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 
@@ -19,8 +19,9 @@ Nothing is collected automatically in the background. An action from the user (c
 When the user builds a report, Tweezer prepares:
 
 - **Picked elements** — a cropped screenshot of each element the user clicked, with the Tweezer highlight/annotation drawn on it (JPEG), plus technical metadata: page address, document title, CSS selector, element tag, position and size, and a short text preview of the element.
+- **Dragged regions** — a screenshot of the rectangle the user draws on the page with the mouse, plus page address, document title, position and size. A dragged region has no element, selector or text preview.
 - **Comments** — the text the user types, or dictates by voice, for each picked element and for the overall request.
-- **Optional full-page overview** — a stitched full-page screenshot, attached only when the user ticks the overview option.
+- **Full-page overview** — the current view and a stitched full-page screenshot. This option is on by default; the user can untick it before sending.
 - **Optional screen recording** — see the dedicated section below.
 - **Environment info** — browser name and version, operating system, screen size, and language, attached to every card.
 - **OAuth sign-in data** — a LangBoard access token obtained through Chrome's sign-in flow, used only to talk to the connected server.

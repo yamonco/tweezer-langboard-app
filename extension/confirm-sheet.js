@@ -14,6 +14,7 @@ export function formatSeconds(totalSeconds) {
 let sheetCount = 0;
 
 export function openConfirmSheet(root, {
+  heading: headingText = "이렇게 보내겠어요",
   title = "",
   summary = [],
   thumbnails = [],
@@ -39,7 +40,7 @@ export function openConfirmSheet(root, {
   const heading = document.createElement("h2");
   heading.id = headingId;
   heading.className = "fl-sheet-heading";
-  heading.textContent = "이렇게 보내겠어요";
+  heading.textContent = headingText;
   card.append(heading);
 
   if (String(title).trim()) {

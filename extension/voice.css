@@ -4,6 +4,9 @@
 .voice-btn:focus-visible { outline: 3px solid color-mix(in srgb, #7c3aed 45%, transparent); outline-offset: 3px; }
 .voice-btn:active { transform: scale(.95); }
 .voice-btn.is-listening { background: #6d28d9; animation: voice-pulse 1.2s ease-out infinite; }
+/* While dictating the same button is the stop button: a square replaces the microphone. */
+.voice-btn.is-listening svg { display: none; }
+.voice-btn.is-listening::before { content: ""; width: 1rem; height: 1rem; border-radius: .2rem; background: currentColor; }
 .voice-btn.is-denied { background: #a8a29e; }
 @keyframes voice-pulse {
   from { box-shadow: 0 0 0 0 color-mix(in srgb, #7c3aed 55%, transparent); }

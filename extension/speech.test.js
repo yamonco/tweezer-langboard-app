@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attachVoiceButton, NO_SOUND_HINT } from "./voice-button.js";
+import { attachVoiceButton, NO_SOUND_HINT, STOP_LABEL } from "./voice-button.js";
 import { ALLOW_HINT, OPEN_MIC, OPENING_HINT } from "./mic-permission.js";
 import { createVoiceInput, micDeniedMessage, speak, speechErrorMessage, speechOutputSupported, stopSpeaking, voiceInputSupported } from "./speech.js";
 
 const NETWORK_MESSAGE = "음성 인식에는 인터넷이 필요해요. 글로 직접 써 주세요.";
 const UNKNOWN_MESSAGE = "음성 인식을 시작하지 못했어요. 글로 직접 써 주세요.";
-const LISTENING_HINT = "말씀하세요… 마이크 버튼을 다시 누르면 끝나요.";
+const LISTENING_HINT = "말씀하세요… 끝내려면 ■ 버튼을 누르세요.";
 
 // A stand-in for Chrome's SpeechRecognition: the test fires the event handlers by hand.
 class FakeRecognition {
@@ -339,6 +339,7 @@ class FakeElement {
     };
   }
   setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(type, handler) {
     const all = this.listeners.get(type) ?? [];
@@ -368,6 +369,31 @@ class FakeElement {
   }
   click() { this.dispatchEvent(new Event("click", { bubbles: true })); }
 }
+
+test("while listening the mic button is the stop button, and it is the mic again afterwards", () => {
+  const { timers, options } = withTimers();
+  const button = new FakeElement();
+  button.setAttribute("aria-label", "말로 쓰기");
+  const hint = new FakeElement("p");
+  hint.classes.add("voice-hint");
+  const row = new FakeElement("div");
+  row.append(button);
+  row.append(hint);
+  const input = createVoiceInput(options);
+  const controller = attachVoiceButton(button, { field: new FakeElement("textarea"), voiceInput: input });
+  button.click();
+  lastRecognition().emitStart();
+  assert.equal(button.getAttribute("aria-label"), STOP_LABEL);
+  assert.ok(button.classes.has("is-listening"));
+  button.click(); // stop
+  assert.equal(button.getAttribute("aria-label"), "말로 쓰기");
+  assert.ok(!button.classes.has("is-listening"));
+  button.click();
+  lastRecognition().emitStart();
+  assert.equal(button.getAttribute("aria-label"), STOP_LABEL);
+  controller.detach();
+  assert.equal(button.getAttribute("aria-label"), "말로 쓰기");
+});
 
 test("the voice button fills the field while keeping what the user already typed", () => {
   const { timers, options } = withTimers();

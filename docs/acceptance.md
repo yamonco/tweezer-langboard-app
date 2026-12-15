@@ -13,9 +13,13 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 
 ## Extension gates
 
-- `node --test extension/*.test.js`, `npm run build:extension`, `python3 scripts/package_extension.py`, `python3 scripts/validate_package.py` all pass from a clean tree.
+- `node --test extension/*.test.js`, `npm run build:extension`, `python3 scripts/package_extension.py`, `python3 scripts/build_package.py`, `python3 scripts/validate_package.py` all pass from a clean tree.
 - The store ZIP has no manifest `key`; the unpacked build keeps it and shows its own ID.
 - The context menu entry, toolbar click and Ctrl/Cmd+Shift+Y open the panel and never close it on a second click; the toolbar click never closes the panel by accident.
+- Picking works by click and by dragging a rectangle. A dragged region is captured exactly as drawn with no selector, and the click the browser fires after the drag adds no second item. The full-page overview option is on by default.
+- Attachments reach the card: every file is uploaded through `upload_card_attachment` with its request UUID (or the owning app's attachment endpoint for an app-owned card), and a failed upload shows "사진 다시 올리기" on the result card instead of a success message.
+- After a send the panel shows the "보냈어요!" card at the top with picks, title and notes cleared. "새 문의하기" and the header's "초기화면" return to an empty report; the latter asks first when something unsent would be lost.
+- While dictating, the microphone button is the stop button (a square, labelled "받아쓰기 끝내기").
 - 큰 글씨 and 진하게 modes persist across panel reloads; sound cues and voice read-back follow their preferences.
 - With no microphone grant yet, the first mic press shows "마이크 허용하기" instead of a failed start; it opens the permission tab, Chrome's own prompt appears there, and after Allow the tab closes and dictation starts in the panel. While listening a level meter moves with the voice, and six silent seconds bring the "목소리가 들리지 않아요" hint, which the first recognized word clears.
 
@@ -29,7 +33,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 ## New-flow gates
 
 - The confirm sheet can be switched off in preferences; the default is on.
-- "내가 보낸 문의" shows the card status in plain words; the completion screen shows the card link honoring the administrator-provided UI origin.
+- "내가 보낸 문의" lists the last five cards with links; the completion card shows the card link honoring the administrator-provided UI origin. Tweezer does not poll card status.
 - A follow-up note appends a dated entry to the last card when the host supports description updates, and reports the feature as unavailable when it does not.
 - The optional screen recording is a compact WebM (≤60 s, ≤4 MB) with a storyboard JPEG; the interaction log contains field names and lengths only unless the typed-values opt-in is on, and sensitive fields are always redacted.
 - Draft auto-save restores picks and typed text after the panel closes; session storage clears when Chrome closes.

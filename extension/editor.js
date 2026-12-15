@@ -2,6 +2,7 @@
 // screenshot. Shapes and the crop frame are stored in source pixels, so they
 // survive zooming and are exported at full resolution.
 import { drawHighlight } from "./capture.js";
+import { bytesToDataUrl } from "./base64.js";
 
 const COLORS = ["#7c3aed", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#111827", "#ffffff"];
 const STROKES = [
@@ -435,11 +436,7 @@ export function openEditor(mount, { source, crop, highlight = null, shapes: init
     for (const shape of shapes) drawShape(octx, shape);
     octx.restore();
     const bytes = new Uint8Array(await (await out.convertToBlob({ type: "image/jpeg", quality: 0.9 })).arrayBuffer());
-    let binary = "";
-    for (let offset = 0; offset < bytes.byteLength; offset += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(offset, Math.min(bytes.length, offset + 8192)));
-    }
-    return `data:image/jpeg;base64,${btoa(binary)}`;
+    return bytesToDataUrl("image/jpeg", bytes);
   }
 
   const observer = new ResizeObserver(() => setZoom(view.zoom));

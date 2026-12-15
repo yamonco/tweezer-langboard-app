@@ -9,6 +9,11 @@ if (!scope.tweezerController) {
   let includeValues = false;
   // True between payload:pick and the panel's reply: screenshots must stay free of Tweezer UI.
   let pickPending = false;
+  // A drag on the page in progress; the rectangle it draws becomes a pick of its own.
+  let drag = null;
+  let dragBox = null;
+  let regionPickedAt = 0;
+  const DRAG_MIN = 8; // px in both directions; anything less is a click on what is under the pointer
   let popover = null;
   let banner = null;
   let toast = null;
@@ -81,7 +86,7 @@ if (!scope.tweezerController) {
   const MIC_UNAVAILABLE = "마이크를 시작하지 못했어요. 마이크를 연결한 뒤 다시 눌러 주세요.";
   // The panel holds the microphone, so this page cannot show real levels; moving
   // bars next to the words still say "you are being heard".
-  const LISTENING_MARKUP = '<span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>말씀하세요…';
+  const LISTENING_MARKUP = '<span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>말씀하세요… ■ 버튼으로 끄세요';
 
   const nestedScrollAreas = () => Array.from(document.querySelectorAll("body *")).filter((element) => {
     if (element === document.scrollingElement) return false;
@@ -136,8 +141,18 @@ if (!scope.tweezerController) {
     return layer;
   };
 
+  // A pin follows its element, or the rectangle a drag drew when there is no element.
+  const pinBox = (entry) => {
+    if (entry.target) {
+      const box = entry.target.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    }
+    const rect = entry.rect;
+    return { x: rect.x - scrollX, y: rect.y - scrollY, width: rect.width, height: rect.height };
+  };
+
   const placePin = (entry) => {
-    const box = entry.target.getBoundingClientRect();
+    const box = pinBox(entry);
     const x = box.x + scrollX;
     const y = box.y + scrollY;
     Object.assign(entry.outline.style, { transform: `translate(${x}px, ${y}px)`, width: `${box.width}px`, height: `${box.height}px` });
@@ -154,7 +169,7 @@ if (!scope.tweezerController) {
 
   const relayout = () => {
     for (const [id, entry] of pins) {
-      if (!entry.target.isConnected) removePin(id);
+      if (entry.target && !entry.target.isConnected) removePin(id);
       else placePin(entry);
     }
   };
@@ -166,7 +181,8 @@ if (!scope.tweezerController) {
     relayout();
   };
 
-  const addPin = (id, target, index) => {
+  // `target` is the picked element; a dragged region has none and keeps its page rectangle instead.
+  const addPin = (id, target, index, rect = null) => {
     const layer = pinLayer();
     const outline = document.createElement("div");
     Object.assign(outline.style, {
@@ -195,7 +211,7 @@ if (!scope.tweezerController) {
       openPopover(id, "edit");
     });
     layer.append(outline, pin);
-    const entry = { target, outline, pin, comment: "" };
+    const entry = { target, rect, outline, pin, comment: "" };
     pins.set(id, entry);
     placePin(entry);
     return entry;
@@ -248,6 +264,9 @@ if (!scope.tweezerController) {
         .mic { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 999px; background: #27272a; color: #c4b5fd;
           display: inline-flex; align-items: center; justify-content: center; }
         .mic.listening { background: #7c3aed; color: #fff; animation: tweezer-pulse 1.2s ease-in-out infinite; }
+        /* While listening the button is the stop button: a square replaces the microphone. */
+        .mic.listening svg { display: none; }
+        .mic.listening::before { content: ""; width: 14px; height: 14px; border-radius: 3px; background: currentColor; }
         @keyframes tweezer-pulse {
           0%, 100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.55); }
           50% { box-shadow: 0 0 0 9px rgba(124, 58, 237, 0); }
@@ -286,6 +305,7 @@ if (!scope.tweezerController) {
     const setListening = (on) => {
       listening = on;
       mic.classList.toggle("listening", on);
+      mic.setAttribute("aria-label", on ? "받아쓰기 끝내기" : "말로 설명하기");
       // Static markup constant, never user text.
       statusLine.innerHTML = on ? LISTENING_MARKUP : "";
     };
@@ -300,7 +320,7 @@ if (!scope.tweezerController) {
       closePopover();
     };
     root.querySelector(".num").textContent = entry.pin.textContent;
-    root.querySelector(".name").textContent = `${entry.pin.textContent}번 · ${formatElementLabel(entry.target)}`;
+    root.querySelector(".name").textContent = `${entry.pin.textContent}번 · ${entry.target ? formatElementLabel(entry.target) : "드래그해서 고른 영역"}`;
     root.querySelector(".save").textContent = mode === "edit" ? "저장" : "담기";
     root.querySelector(".cancel").textContent = "제외";
     root.querySelector(".save").addEventListener("click", commit);
@@ -348,14 +368,14 @@ if (!scope.tweezerController) {
       root.addEventListener(type, (event) => event.stopPropagation());
     }
     const follow = () => {
-      const box = entry.target.getBoundingClientRect();
+      const box = pinBox(entry);
       const width = pop.offsetWidth;
       const height = pop.offsetHeight;
-      const left = Math.max(8, Math.min(box.left + box.width / 2 - width / 2, innerWidth - width - 8));
+      const left = Math.max(8, Math.min(box.x + box.width / 2 - width / 2, innerWidth - width - 8));
       // The guide banner sits above; the box must slide below it instead of hiding under it.
       const floor = banner ? banner.box.getBoundingClientRect().bottom + 10 : 8;
-      const above = box.top - height - 10;
-      const top = above >= floor ? above : Math.max(floor, Math.min(box.bottom + 10, innerHeight - height - 8));
+      const above = box.y - height - 10;
+      const top = above >= floor ? above : Math.max(floor, Math.min(box.y + box.height + 10, innerHeight - height - 8));
       Object.assign(pop.style, { left: `${left}px`, top: `${top}px` });
     };
     addEventListener("scroll", follow, true);
@@ -423,8 +443,8 @@ if (!scope.tweezerController) {
       </style>
       <div class="banner" role="region" aria-label="고르기 안내">
         <div class="texts">
-          <div class="main">고치고 싶은 곳을 클릭하세요</div>
-          <div class="sub">다 고르면 오른쪽 패널에서 '선택 완료'를 눌러 주세요 · Esc 키로 끄기</div>
+          <div class="main">클릭으로 고르거나 드래그로 영역 그리기</div>
+          <div class="sub">다 고르면 오른쪽 패널에서 '다 골랐어요'를 눌러 주세요 · Esc 키로 끄기</div>
         </div>
         <button type="button" class="close" aria-label="고르기 끄기">✕</button>
       </div>`;
@@ -486,6 +506,38 @@ if (!scope.tweezerController) {
     removeEventListener("keydown", cancel, true);
   };
 
+  // The rectangle between where the drag began and the pointer now, kept inside the viewport.
+  const dragRect = (start, event) => {
+    const x = Math.max(0, Math.min(start.x, event.clientX));
+    const y = Math.max(0, Math.min(start.y, event.clientY));
+    return {
+      x,
+      y,
+      width: Math.min(innerWidth, Math.max(start.x, event.clientX)) - x,
+      height: Math.min(innerHeight, Math.max(start.y, event.clientY)) - y,
+    };
+  };
+
+  // What the drag draws on the page; hidden again the moment the drag ends.
+  const drawDragBox = (box) => {
+    if (!dragBox) {
+      dragBox = document.createElement("div");
+      dragBox.setAttribute("data-tweezer-ui", "");
+      dragBox.setAttribute("aria-hidden", "true");
+      Object.assign(dragBox.style, {
+        position: "fixed", zIndex: "2147483646", pointerEvents: "none", boxSizing: "border-box",
+        border: "2px solid #7c3aed", background: "rgba(124, 58, 237, 0.22)", borderRadius: "4px",
+      });
+      document.documentElement.append(dragBox);
+    }
+    Object.assign(dragBox.style, {
+      display: "block", left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px`,
+    });
+  };
+  const hideDragBox = () => {
+    if (dragBox) dragBox.style.display = "none";
+  };
+
   const startHover = () => {
     stopHover();
     const marker = document.createElement("div");
@@ -533,8 +585,8 @@ if (!scope.tweezerController) {
     };
 
     const highlight = (event) => {
-      // While a pick's screenshot is in flight nothing of ours may appear.
-      if (pickPending) return hide();
+      // While a pick's screenshot is in flight, or a drag is being drawn, nothing of ours may appear.
+      if (pickPending || drag) return hide();
       if (isOwnUi(event.target) || !(event.target instanceof Element)) return hide();
       const box = event.target.getBoundingClientRect();
       Object.assign(marker.style, {
@@ -554,6 +606,47 @@ if (!scope.tweezerController) {
       badge.style.left = `${left}px`;
     };
 
+    // Both pick kinds end the same way: the page goes quiet for the screenshot,
+    // then the panel answers with the new item's number.
+    const sendPick = (selection, { target = null, rect = null } = {}) => {
+      closePopover();
+      hide();
+      pinLayer().style.display = "none";
+      pickPending = true;
+      sequence += 1;
+      const id = `${Date.now().toString(36)}${sequence}`;
+      send({ type: "payload:pick", id, selection }, (reply) => {
+        // Restore pins for both outcomes so a missing reply never leaves the page bare.
+        restorePins();
+        if (!reply?.ok) return;
+        addPin(id, target, reply.index, rect);
+        // Picking may have ended while the panel was busy; pins stay, but no picker UI returns.
+        if (!picking) return;
+        openPopover(id, "new");
+        showToast(reply.index);
+      });
+    };
+
+    // A dragged rectangle: no element, selector or id, only the place on the page.
+    const pickRegion = (box) => {
+      const selection = {
+        tag: "region",
+        text: "",
+        url: location.origin + location.pathname + (location.hash || ""),
+        page: location.origin + location.pathname,
+        page_title: (document.title || "").slice(0, 120),
+        rect: { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width },
+        viewport_rect: { x: box.x, y: box.y, height: box.height, width: box.width },
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+      if (recording) {
+        send({ type: "recording:action", action: { type: "drag", tag: "region", name: "", page: selection.page } });
+      }
+      // The browser still fires a click after the drag; it belongs to this region, not to a new pick.
+      regionPickedAt = Date.now();
+      sendPick(selection, { rect: selection.rect });
+    };
+
     const choose = (event) => {
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       if (isOwnUi(event.target)) {
@@ -564,6 +657,11 @@ if (!scope.tweezerController) {
       }
       // A screenshot is being taken for the previous pick; stay hidden and ignore clicks until the reply.
       if (pickPending) return;
+      if (Date.now() - regionPickedAt < 400) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       const target = event.target;
@@ -583,34 +681,56 @@ if (!scope.tweezerController) {
       if (recording) {
         send({ type: "recording:action", action: { type: "click", tag: target.localName, name: selection.selector, page: selection.page } });
       }
-      // The panel screenshots the page before replying, so every piece of Tweezer UI must be gone first.
-      closePopover();
-      hide();
-      pinLayer().style.display = "none";
-      pickPending = true;
-      sequence += 1;
-      const id = `${Date.now().toString(36)}${sequence}`;
-      send({ type: "payload:pick", id, selection }, (reply) => {
-        // Restore pins for both outcomes so a missing reply never leaves the page bare.
-        restorePins();
-        if (!reply?.ok) return;
-        addPin(id, target, reply.index);
-        // Picking may have ended while the panel was busy; pins stay, but no picker UI returns.
-        if (!picking) return;
-        openPopover(id, "new");
-        showToast(reply.index);
-      });
+      sendPick(selection, { target });
+    };
+
+    // Press, move and release on the page: a movement of a few pixels or more
+    // draws a region; anything less stays a click on what is under the pointer.
+    const down = (event) => {
+      if (event.button !== 0 || event.pointerType === "touch") return;
+      if (!(event.target instanceof Element) || isOwnUi(event.target) || pickPending) return;
+      // No text selection or native drag may start underneath the rectangle.
+      event.preventDefault();
+      drag = { x: event.clientX, y: event.clientY };
+    };
+    const move = (event) => {
+      if (!drag) return;
+      const box = dragRect(drag, event);
+      if (box.width >= DRAG_MIN && box.height >= DRAG_MIN) drawDragBox(box);
+    };
+    const up = (event) => {
+      const start = drag;
+      drag = null;
+      if (!start) return;
+      hideDragBox();
+      const box = dragRect(start, event);
+      if (box.width >= DRAG_MIN && box.height >= DRAG_MIN) pickRegion(box);
+    };
+    const cancelDrag = () => {
+      drag = null;
+      hideDragBox();
     };
 
     hover = {
       destroy() {
         marker.remove();
         badge.remove();
+        drag = null;
+        dragBox?.remove();
+        dragBox = null;
         removeEventListener("pointermove", highlight, true);
+        removeEventListener("pointerdown", down, true);
+        removeEventListener("pointermove", move, true);
+        removeEventListener("pointerup", up, true);
+        removeEventListener("pointercancel", cancelDrag, true);
         removeEventListener("click", choose, true);
       },
     };
     addEventListener("pointermove", highlight, true);
+    addEventListener("pointerdown", down, true);
+    addEventListener("pointermove", move, true);
+    addEventListener("pointerup", up, true);
+    addEventListener("pointercancel", cancelDrag, true);
     addEventListener("click", choose, true);
     addEventListener("keydown", cancel, true);
   };

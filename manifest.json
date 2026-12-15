@@ -3,15 +3,16 @@
   "declaration": {
     "schema_version": 2,
     "key": "tweezer",
-    "version": "0.1.6",
+    "version": "0.2.0",
     "name": "Tweezer",
-    "description": "Select a page element and create a Tweezer issue card in Langboard.",
+    "description": "Report a problem spot on any web page from the Tweezer Chrome extension as an app-owned Langboard card.",
     "capabilities": [
       "panels.render",
       "cards.create",
       "cards.read",
       "cards.presentation",
-      "resources.read"
+      "resources.read",
+      "attachments.write"
     ],
     "resource_types": [
       "site"

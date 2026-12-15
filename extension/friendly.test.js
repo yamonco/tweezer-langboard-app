@@ -7,7 +7,6 @@ import {
   currentStep,
   describeBrowser,
   describeSend,
-  friendlyCardState,
   friendlyError,
   suggestTitle,
 } from "./friendly.js";
@@ -165,22 +164,17 @@ test("currentStep follows pick, describe, send", () => {
   for (const [input, expected] of cases) assert.equal(currentStep(input), expected);
 });
 
-test("friendlyCardState reads the card column politely", () => {
-  const cases = [
-    [{}, { label: "접수됐어요", tone: "waiting", detail: "" }],
-    [{ project_column_name: "할 일" }, { label: "접수됐어요", tone: "waiting", detail: "할 일" }],
-    [{ column_name: "진행 중" }, { label: "처리 중이에요", tone: "working", detail: "진행 중" }],
-    [{ project_column_name: "검토 중" }, { label: "처리 중이에요", tone: "working", detail: "검토 중" }],
-    [{ column_name: "Doing" }, { label: "처리 중이에요", tone: "working", detail: "Doing" }],
-    [{ project_column_name: "In Progress" }, { label: "처리 중이에요", tone: "working", detail: "In Progress" }],
-    [{ archived_at: "2026-12-01" }, { label: "끝났어요", tone: "done", detail: "" }],
-    [{ closed_at: "2026-12-01" }, { label: "끝났어요", tone: "done", detail: "" }],
-    [{ workflow_stage: "closed" }, { label: "끝났어요", tone: "done", detail: "" }],
-    [{ project_column_name: "완료" }, { label: "끝났어요", tone: "done", detail: "완료" }],
-    [{ column_name: "Closed" }, { label: "끝났어요", tone: "done", detail: "Closed" }],
-    [{ project_column_name: "작업 완료", archived_at: "2026-12-01" }, { label: "끝났어요", tone: "done", detail: "작업 완료" }],
-  ];
-  for (const [card, expected] of cases) assert.deepEqual(friendlyCardState(card), expected);
+test("an app connection failure points at the administrator's setup, not at the sign-in", () => {
+  const expired = friendlyError(fail("rejected", { code: "app_credential", status: 401 }));
+  assert.equal(expired.title, "Tweezer 앱 연결이 끊겼어요");
+  assert.doesNotMatch(expired.hint, /로그인/);
+  for (const code of ["app_denied", "missing_connection_credential"]) {
+    const denied = friendlyError(fail("denied", { code, status: 403 }));
+    assert.equal(denied.title, "이 게시판은 앱 소유 문의가 준비되지 않았어요");
+    assert.match(denied.hint, /관리자/);
+  }
+  // A sign-in expiry keeps its own wording so the panel still asks for a new login.
+  assert.equal(friendlyError(fail("expired", { code: "auth_expired", status: 401 })).title, "로그인이 풀렸어요");
 });
 
 test("describeBrowser names the browser, system and screen plainly", () => {

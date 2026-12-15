@@ -7,7 +7,6 @@ import {
   isNativeUid,
   normalizeApiAddress,
   reconnectSdk,
-  TWEEZER_CARD_PRESENTATION,
 } from "./langboard.js";
 import { QUICK_PHRASES, STEPS, currentStep, friendlyError, suggestTitle } from "./friendly.js";
 import { mountSteps } from "./steps.js";
@@ -62,13 +61,16 @@ const titleHint = byId("title-hint");
 const detailsInput = byId("details");
 const requestPhrases = byId("request-phrases");
 const recordButton = byId("record");
+const recordingBox = byId("recording-box");
 const recordProgress = byId("record-progress");
 const recordingPreview = byId("recording-preview");
 const recordRemove = byId("record-remove");
 const includeTypedValues = byId("include-typed-values");
+const home = byId("home");
 const doneEl = byId("done");
 const doneTitle = byId("done-title");
-const cardState = byId("card-state");
+const doneWarning = byId("done-warning");
+const doneRetry = byId("done-retry");
 const doneOpen = byId("done-open");
 const doneFollowup = byId("done-followup");
 const followupBox = byId("followup-box");
@@ -99,18 +101,15 @@ let pageTitle = "";
 let pageUrl = "";
 let picking = false;
 let items = [];
-let draft = null; // frozen submission; retries resend exactly this card
+let draft = null; // frozen submission; an unchanged retry resends exactly this card
+let pendingUpload = null; // a created card whose files did not all arrive
 let workspaceBoard = ""; // board uid restored from the workspace snapshot
 let submitting = false;
-let cardPollTimer = null;
-let polledCard = null;
 let lastReport = null;
-let lastStateText = ""; // latest polled card state, so showDone never un-does a poll
 let titleAuto = false;
 let tourShown = false;
 let prefs = { sounds: true, confirmBeforeSend: true, voiceReadback: false, includeTypedValues: false, largeText: false, highContrast: false };
 const pinTabs = new Set();
-const uncertainUploads = new Set();
 
 // --- Prefs ------------------------------------------------------------------------------------
 const prefStore = createPrefStore();
@@ -224,15 +223,18 @@ function updateSubmit() {
   quickCapture.disabled = blocked;
   recordButton.disabled = blocked;
   clearCapture.hidden = !items.length && !recordingPanel.hasRecording;
+  recordingBox.hidden = !(recordingPanel.active || recordingPanel.hasRecording);
+  doneRetry.disabled = submitting;
+  doneNew.disabled = submitting;
   pick.textContent = picking
     ? `다 골랐어요 (${items.length}개)`
     : items.length ? `더 고르기 (${items.length}개)` : "고치고 싶은 곳 고르기";
   pick.classList.toggle("btn-outline", picking);
   pickHint.textContent = picking
-    ? "화면에서 고치고 싶은 곳을 클릭해 주세요. 다 골랐으면 이 버튼을 눌러 주세요."
+    ? "화면에서 클릭하거나 드래그로 영역을 골라 주세요. 다 골랐으면 이 버튼을 눌러 주세요."
     : items.length
       ? "담은 곳이 아래에 쌓여요. 계속 고르거나 바로 보내도 돼요."
-      : "누른 뒤 화면에서 고치고 싶은 곳을 클릭해 주세요.";
+      : "누른 뒤 화면에서 고치고 싶은 곳을 클릭하거나 드래그로 영역을 그려 주세요.";
 }
 
 function updateAll() {
@@ -241,6 +243,8 @@ function updateAll() {
 }
 
 function onDraftChanged() {
+  // An edited report is a new report: the next send freezes it again.
+  if (!submitting) draft = null;
   updateAll();
   workspace.schedule();
 }
@@ -282,6 +286,7 @@ function showConnectedState(targetOrigin) {
   connection.hidden = true;
   connectedBar.hidden = false;
   disconnectButton.hidden = false;
+  home.hidden = false;
   feedback.hidden = false;
   stepsEl.hidden = false;
   connectedOrigin.textContent = targetOrigin.replace(/^https?:\/\//, "");
@@ -297,12 +302,13 @@ function showLoggedOutState() {
   connection.hidden = false;
   connectedBar.hidden = true;
   disconnectButton.hidden = true;
+  home.hidden = true;
   feedback.hidden = true;
   stepsEl.hidden = true;
   doneEl.hidden = true;
+  pendingUpload = null;
   session = null;
   learnedUiOrigin = "";
-  clearInterval(cardPollTimer);
   picking = false;
   doneFollowup.hidden = true;
   followupBox.hidden = true;
@@ -530,6 +536,7 @@ disconnectButton.addEventListener("click", async () => {
   await session?.close().catch(() => {});
   await clearSavedSession();
   draft = null;
+  pendingUpload = null;
   lastReport = null;
   workspaceBoard = "";
   stopPicking();
@@ -626,6 +633,7 @@ const findItem = (id) => items.find((item) => item.id === id);
 const itemLabel = (item) => {
   const { selection } = item;
   if (selection.tag === "page") return "현재 화면";
+  if (selection.tag === "region") return "드래그해서 고른 영역";
   const preview = selection.text ? ` "${selection.text.slice(0, 48)}"` : "";
   return `${selection.selector || `<${selection.tag}>`}${preview}`;
 };
@@ -834,8 +842,10 @@ async function captureSource(tab, viewport) {
 async function addItem(tab, selection, id = crypto.randomUUID()) {
   const source = await captureSource(tab, selection.viewport);
   const whole = { x: 0, y: 0, width: source.width, height: source.height };
-  const crop = selection.viewport_rect ? elementCrop(selection, source) : whole;
-  const highlight = selection.viewport_rect ? elementHighlight(selection, source) : null;
+  // An element is picked with a little of its surroundings; a dragged region is exactly what was drawn.
+  const region = selection.tag === "region";
+  const crop = selection.viewport_rect ? elementCrop(selection, source, region ? { pad: 0 } : {}) : whole;
+  const highlight = selection.viewport_rect && !region ? elementHighlight(selection, source) : null;
   items.push({ id, selection, comment: "", source, crop, highlight, shapes: [], image: { data_url: await cropImage(source, crop, highlight) } });
   pageTitle = selection.page_title || tab.title || pageTitle;
   renderPayload();
@@ -867,7 +877,7 @@ async function startPicking() {
   picking = true;
   try {
     await armTab(tab);
-    report("고치고 싶은 곳을 클릭해 주세요. 클릭하면 설명 상자가 떠요.");
+    report("고치고 싶은 곳을 클릭하거나 드래그로 영역을 그려 주세요. 고르면 설명 상자가 떠요.");
   } catch (error) {
     // Keep picking on: returning to a readable tab re-arms it automatically.
     reportError(error, "pick");
@@ -977,7 +987,9 @@ async function broadcastToTabs(message) {
 }
 
 recordButton.addEventListener("click", () => {
-  recordingPanel.toggle().catch((error) => reportError(error, "record"));
+  recordingPanel.toggle()
+    .catch((error) => reportError(error, "record"))
+    .finally(() => updateAll());
 });
 
 recordRemove.addEventListener("click", () => {
@@ -986,19 +998,78 @@ recordRemove.addEventListener("click", () => {
 });
 
 // --- Submission -------------------------------------------------------------------------------
-async function uploadVerified(file) {
-  const exists = async () => (await session.listAttachments(draft.board, draft.card))
-    .find((item) => item.name === file.filename || item.filename === file.filename);
-  if (await exists()) return;
-  if (uncertainUploads.has(file.filename)) throw new Error(`${file.label} 확인 중 오류가 생겼어요.`);
-  report(`${file.label} 올리는 중...`);
-  uncertainUploads.add(file.filename);
+const blobOf = (dataUrl) => {
+  const [header, data] = String(dataUrl ?? "").split(",", 2);
+  const type = /^data:([^;,]+)/.exec(header)?.[1] || "application/octet-stream";
+  const bytes = Uint8Array.from(atob(data ?? ""), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type });
+};
+
+// A file the card already has is skipped on a retry. The lookup is best
+// effort: both upload paths replay an identical file instead of storing a
+// second copy, so a failed lookup never blocks the retry.
+async function alreadyUploaded(file) {
   try {
-    await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
-  } catch (error) {
-    if (!(await exists())) throw error;
+    return (await session.listAttachments(draft.board, draft.card))
+      .some((item) => item.name === file.filename || item.filename === file.filename);
+  } catch {
+    return false;
   }
-  if (!(await exists())) throw new Error("문의에서 자료를 확인하지 못했어요.");
+}
+
+async function uploadFile(file, index) {
+  if (await alreadyUploaded(file)) return;
+  report(`자료 올리는 중... (${index + 1}/${draft.files.length})`);
+  if (draft.mode === "app") {
+    // The owning app attaches its own evidence through the app connection.
+    await session.uploadAppAttachment(credential.value.trim(), draft.board, draft.card, file.filename, blobOf(file.data_url), file.filename);
+  } else {
+    const receipt = await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
+    if (!isNativeUid(receipt?.uid) && receipt?.replayed !== true) throw new Error("문의에서 자료를 확인하지 못했어요.");
+  }
+  draft.uploaded.add(file.filename);
+}
+
+// The card is created once; every file of the frozen report follows it.
+async function deliver(report_) {
+  if (!report_.card) {
+    report("문의를 만드는 중...");
+    if (report_.mode === "app") {
+      const receipt = await session.createAppCard(credential.value.trim(), report_.board, {
+        resource_uid: report_.resourceUid,
+        external_id: report_.externalId,
+        title: report_.title,
+        description: report_.description,
+      });
+      report_.card = receipt.card_uid;
+    } else {
+      const receipt = await session.createDirectCard(report_.board, {
+        title: report_.title,
+        description: report_.description,
+        columnUid: report_.columnUid,
+        priority: report_.priority,
+        requestUuid: report_.externalId,
+      });
+      report_.card = receipt.card_uid;
+    }
+    lastReport = { board: report_.board, card: report_.card, title: report_.title };
+  }
+  for (const [index, file] of report_.files.entries()) await uploadFile(file, index);
+}
+
+// Everything the last report filled in. The board, its options and the app
+// connection stay as they are.
+function resetComposer() {
+  clearPayload();
+  recordingPanel.reset();
+  titleInput.value = "";
+  detailsInput.value = "";
+  titleAuto = false;
+  titleHint.hidden = true;
+  followupText.value = "";
+  followupBox.hidden = true;
+  workspaceBoard = "";
+  workspace.clear(); // last, so nothing of the sent report comes back
 }
 
 // The optional overview is one scrolling capture of the current page, taken when the card is sent.
@@ -1055,8 +1126,7 @@ async function runSubmit() {
   signIn.disabled = true;
   fields.forEach((field) => { field.disabled = true; });
   try {
-    report("문의를 만드는 중...");
-    // The draft freezes what is sent; a retry after a failure resends exactly the same card.
+    // The draft freezes what is sent; an unchanged retry resends exactly this card.
     draft ??= await buildDraft({
       items,
       wantOverview: optOverview.checked,
@@ -1073,31 +1143,8 @@ async function runSubmit() {
       resourceUid: resource.value,
       report,
     });
-    if (!draft.card) {
-      if (draft.mode === "app") {
-        const receipt = await session.createAppCard(credential.value.trim(), draft.board, {
-          resource_uid: draft.resourceUid,
-          external_id: draft.externalId,
-          title: draft.title,
-          description: draft.description,
-          card_type: "element_feedback",
-          presentation: TWEEZER_CARD_PRESENTATION,
-        });
-        draft.card = receipt.card_uid;
-      } else {
-        const receipt = await session.createDirectCard(draft.board, {
-          title: draft.title,
-          description: draft.description,
-          columnUid: draft.columnUid,
-          priority: draft.priority,
-          requestUuid: draft.externalId,
-        });
-        draft.card = receipt.card_uid;
-      }
-      startCardPolling(draft.board, draft.card, draft.title);
-    }
-
-    for (const file of draft.files) await uploadVerified(file);
+    draft.uploaded ??= new Set();
+    await deliver(draft);
 
     lastReport = { board: draft.board, card: draft.card, title: draft.title };
     await recent.push({
@@ -1106,30 +1153,28 @@ async function runSubmit() {
       title: draft.title,
       url: linkFor(draft.board, draft.card),
       at: Date.now(),
-    });
+    }).catch(() => {});
 
     draft = null;
-    uncertainUploads.clear();
     workspaceBoard = "";
     fields.forEach((field) => { field.disabled = false; });
     resource.disabled = resource.options.length <= 1;
-    clearPayload();
-    workspace.clear();
-    recordingPanel.reset();
-    titleInput.value = "";
-    detailsInput.value = "";
-    titleAuto = false;
-    titleHint.hidden = true;
+    resetComposer();
     showDone();
-    report("보냈어요! 내가 보낸 문의에서 상태를 볼 수 있어요.");
+    report("보냈어요! '문의 열기'에서 확인할 수 있어요.");
     sayCue("send", "보냈어요!");
   } catch (error) {
     fields.forEach((field) => { field.disabled = false; });
     resource.disabled = resource.options.length <= 1;
     if (draft?.card) {
-      // The card exists, so a retry only finishes the uploads.
+      // The card exists; only its files are missing. The form is cleared like
+      // after any sent report, and the result card offers to finish the upload.
       const { title, hint } = friendlyError(error);
-      report(`문의는 만들어졌어요. 자료를 다 올리지 못했어요. ${`${title} ${hint}`.trim()} 다시 보내면 이어서 올려요.`);
+      pendingUpload = draft;
+      draft = null;
+      resetComposer();
+      showDone({ failed: pendingUpload.files.length - pendingUpload.uploaded.size });
+      report(`문의는 만들어졌지만 자료를 모두 올리지 못했어요. ${`${title} ${hint}`.trim()}`);
     } else {
       reportError(error, "send");
     }
@@ -1141,16 +1186,26 @@ async function runSubmit() {
 }
 
 // --- Done card and follow-up ------------------------------------------------------------------
-function showDone() {
+function showDone({ failed = 0 } = {}) {
   doneTitle.textContent = lastReport?.title ?? "";
   doneOpen.href = lastReport ? linkFor(lastReport.board, lastReport.card) : "#";
-  cardState.textContent = lastStateText || "상태를 확인하는 중...";
+  doneWarning.textContent = failed > 0 ? `사진이나 영상 ${failed}개를 올리지 못했어요.` : "";
+  doneWarning.hidden = failed === 0;
+  doneRetry.hidden = failed === 0;
+  doneFollowup.hidden = failed > 0 || typeof session?.appendCardNote !== "function";
   followupBox.hidden = true;
-  doneFollowup.hidden = typeof session?.appendCardNote !== "function";
   doneEl.hidden = false;
-  // The card sits right under the status line; bring it into view after a long form.
-  doneEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  // The send button sits at the bottom of a long form; the result is what comes next.
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+doneRetry.addEventListener("click", () => {
+  if (pendingUpload?.card) {
+    draft = pendingUpload;
+    pendingUpload = null;
+    void runSubmit();
+  }
+});
 
 doneFollowup.addEventListener("click", () => {
   followupBox.hidden = !followupBox.hidden;
@@ -1184,43 +1239,42 @@ followupSend.addEventListener("click", async () => {
   }
 });
 
-doneNew.addEventListener("click", () => {
-  window.scrollTo({ top: 0, behavior: "smooth" });
+// "새 문의하기" and the header's 초기화면: back to an empty report with nothing
+// of the previous one left on screen.
+function startNewReport() {
+  if (submitting) return;
+  stopPicking();
+  doneEl.hidden = true;
+  draft = null;
+  pendingUpload = null;
+  lastReport = null;
+  resetComposer();
+  report("");
+  window.scrollTo({ top: 0 });
   pick.focus();
+}
+
+doneNew.addEventListener("click", startNewReport);
+
+home.addEventListener("click", () => {
+  const unsent = items.length > 0 || titleInput.value.trim() || detailsInput.value.trim() || recordingPanel.hasRecording;
+  if (!unsent) return startNewReport();
+  if (confirmOpen) return;
+  confirmOpen = true;
+  openConfirmSheet(document.body, {
+    heading: "처음 화면으로 돌아갈까요?",
+    summary: ["담아 둔 내용이 모두 사라져요.", "아직 보내지 않은 문의예요."],
+    confirmLabel: "처음으로",
+    cancelLabel: "계속 쓰기",
+    onConfirm: () => {
+      confirmOpen = false;
+      startNewReport();
+    },
+    onCancel: () => {
+      confirmOpen = false;
+    },
+  });
 });
-
-// --- Card polling -----------------------------------------------------------------------------
-async function pollCardState() {
-  if (!session || !polledCard || !isNativeUid(polledCard.board)) return;
-  try {
-    const page = await session.listProjectCards(polledCard.board, { limit: 50, includeClosed: true });
-    const cards = Array.isArray(page?.items) ? page.items : Array.isArray(page?.cards) ? page.cards : [];
-    const card = cards.find((item) => item.card_uid === polledCard.card || item.uid === polledCard.card);
-    if (!card) return;
-    const state = recent.noteState(polledCard.card, card);
-    const text = `${state.label}${state.detail ? ` · ${state.detail}` : ""}`;
-    lastStateText = text;
-    cardState.textContent = text;
-    await recent.render();
-  } catch {
-    lastStateText = "";
-    cardState.textContent = "상태를 확인하지 못했어요.";
-  }
-}
-
-function startCardPolling(boardUid, cardUid, titleText) {
-  clearInterval(cardPollTimer);
-  polledCard = { board: boardUid, card: cardUid };
-  doneTitle.textContent = titleText || `문의 ${cardUid}`;
-  doneOpen.href = linkFor(boardUid, cardUid);
-  // The card exists from here on, so the success card shows even while uploads finish.
-  doneFollowup.hidden = typeof session?.appendCardNote !== "function";
-  doneEl.hidden = false;
-  lastStateText = "";
-  cardState.textContent = "상태를 확인하는 중...";
-  void pollCardState();
-  cardPollTimer = setInterval(() => { void pollCardState(); }, 30000);
-}
 
 // --- Autostart (context menu / shortcut) ------------------------------------------------------
 async function consumeAutostart() {
@@ -1259,7 +1313,6 @@ async function startUp() {
 }
 
 window.addEventListener("pagehide", () => {
-  clearInterval(cardPollTimer);
   stopPicking();
   voices.stopAll();
   tabVoice.stopAll();

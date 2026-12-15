@@ -20,8 +20,6 @@ const SIZE_MESSAGE = /too large|exceeds|message length|quota/i;
 const PERMISSION_MESSAGE = /activeTab|Cannot access contents of url|Cannot access|missing host permission|scripting|executeScript/i;
 const PORT_MESSAGE = /The message port closed|Could not establish connection|Receiving end does not exist/i;
 const CANCEL_MESSAGE = /user rejected|cancelled|canceled|AbortError/i;
-const DONE_COLUMN = /완료|닫힘|closed|done|finish/i;
-const WORKING_COLUMN = /진행|처리|작업|doing|in progress|검토/i;
 // Bare one-word messages thrown by the capture code; matched exactly so they
 // are never confused with look-alike server or permission errors.
 const CAPTURE_MESSAGES = new Set(["unsupported_scroll", "too_large", "memory_limit", "capture_failed"]);
@@ -59,6 +57,13 @@ export function friendlyError(error, { offline = typeof navigator !== "undefined
     return { title: "인터넷이 끊겼어요", hint: "와이파이나 인터넷을 다시 연결한 뒤 눌러 주세요." };
   }
   if (!error) return { title: "문제가 생겼어요", hint: "다시 한 번 눌러 주세요." };
+  // The app connection is an administrator's setup; its failures point there, not at the sign-in.
+  if (code === "app_credential") {
+    return { title: "Tweezer 앱 연결이 끊겼어요", hint: "관리자에게 Tweezer 연결 자격 증명을 다시 요청해 주세요." };
+  }
+  if (code === "app_denied" || code === "missing_connection_credential") {
+    return { title: "이 게시판은 앱 소유 문의가 준비되지 않았어요", hint: "관리자에게 게시판의 Tweezer 권한과 사이트 선택을 요청해 주세요." };
+  }
   if (code === "auth_expired" || status === 401) {
     return { title: "로그인이 풀렸어요", hint: "다시 로그인하면 하던 일을 이어갈 수 있어요." };
   }
@@ -136,16 +141,6 @@ export function currentStep({ items = 0, title = "", picking = false } = {}) {
   if (!count) return "pick";
   if (!String(title ?? "").trim()) return "describe";
   return "send";
-}
-
-export function friendlyCardState(card = {}) {
-  const data = card ?? {};
-  const columnName = String(data.project_column_name ?? data.column_name ?? "").trim();
-  const done = Boolean(data.archived_at || data.closed_at || data.workflow_stage === "closed" || DONE_COLUMN.test(columnName));
-  if (done) return { label: "끝났어요", tone: "done", detail: columnName };
-  const working = WORKING_COLUMN.test(columnName) && !DONE_COLUMN.test(columnName);
-  if (working) return { label: "처리 중이에요", tone: "working", detail: columnName };
-  return { label: "접수됐어요", tone: "waiting", detail: columnName };
 }
 
 function detectOs(userAgent) {

@@ -149,6 +149,7 @@ export function createRecorder({ button, progress, preview, remove, broadcast, g
     noteAction(action) { actions.push({ ...action, at: new Date().toISOString() }); },
     shutdown() { if (controller) void stop().catch(() => {}); },
     get recording() { return recording; },
+    get active() { return Boolean(controller); },
     get hasRecording() { return Boolean(recording?.blob); },
     get actions() { return actions; },
     get flowLog() { return actions.length > 0; },

@@ -1,10 +1,10 @@
-# Chrome Web Store listing — Tweezer 0.4.1
+# Chrome Web Store listing — Tweezer 0.4.2
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.4.1-store.zip` (no manifest key — the store keeps the
+`dist/tweezer-chrome-0.4.2-store.zip` (no manifest key — the store keeps the
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
@@ -24,7 +24,7 @@ English (123 chars, for an English locale variant):
 
 **웹 페이지의 문제, 딱 세 단계로 보내세요**
 
-1. **고르기** — 페이지에서 고치고 싶은 곳을 클릭하세요. 보라색 테두리가 보이는 부분이 사진으로 담겨요.
+1. **고르기** — 페이지에서 고치고 싶은 곳을 클릭하거나 마우스로 드래그해 영역을 그리세요. 고른 곳이 사진으로 담겨요.
 2. **설명하기** — 마이크 버튼을 누르고 말하거나, 글로 적거나, 자주 쓰는 말 버튼을 눌러요.
 3. **보내기** — 무엇을 보내는지 한눈에 확인하고 보내기만 누르면 끝!
 
@@ -36,13 +36,15 @@ English (123 chars, for an English locale variant):
 
 **주요 기능**
 
-- **말로 설명**: 페이지 위 의견 입력창과 화면의 마이크 버튼으로 말하면 글이 써져요. 상태 메시지를 소리로 읽어 주는 기능도 있어요. 음성 인식은 Chrome 자체 기능을 사용하며, 사용할 때만 마이크가 필요해요.
+- **말로 설명**: 페이지 위 의견 입력창과 화면의 마이크 버튼으로 말하면 글이 써져요. 듣는 동안 버튼이 ■(끝내기) 버튼으로 바뀌고 목소리 파형이 보여요. 상태 메시지를 소리로 읽어 주는 기능도 있어요. 음성 인식은 Chrome 자체 기능을 사용하며, 사용할 때만 마이크가 필요해요.
 - **자주 쓰는 말**: "여기가 잘 안 보여요" 같은 문장을 한 번 눌러 넣을 수 있어요.
 - **제목 자동 완성**: 페이지와 첫 의견을 바탕으로 카드 제목을 먼저 만들어 드려요. 안 적어도 돼요.
 - **보내기 전 확인**: 사진, 의견, 페이지 주소, (선택한) 화면 녹화가 무엇인지 보내기 전에 모두 보여 줘요.
-- **보냈어요 확인**: 보내면 카드 링크가 바로 보이고, '내가 보낸 문의'에서 상태를 쉬운 말로 알려 줘요 (접수됐어요 / 처리 중이에요 / 끝났어요).
+- **보냈어요 확인**: 보내면 화면 맨 위에 '보냈어요!'와 카드 링크가 바로 보이고, '새 문의하기'로 깔끔하게 다음 문의를 시작해요. '내가 보낸 문의'에서 최근 보낸 카드를 다시 열 수 있어요.
 - **자동 저장**: 실수로 패널을 닫아도 담은 사진과 적은 글이 남아 있어요.
-- **화면 녹화 (선택)**: 문제 상황을 최대 60초, 4MB 크기의 압축 WebM으로 담아 함께 보낼 수 있어요. 기본 설정으로는 입력한 글자 내용은 기록하지 않아요.
+- **화면 녹화 (선택)**: '영상 남기기' 버튼 하나로 문제 상황을 최대 60초, 4MB 크기의 압축 WebM으로 담아 함께 보낼 수 있어요. 기본 설정으로는 입력한 글자 내용은 기록하지 않아요.
+- **전체 화면 사진**: 고른 곳뿐 아니라 전체 화면 사진도 기본으로 함께 보내요 (보내기 전에 체크를 해제하면 뺄 수 있어요).
+- **초기화면**: 맨 위의 '초기화면' 버튼으로 언제든 처음 화면으로 돌아올 수 있어요. 보내지 않은 내용이 있으면 먼저 물어봐요.
 - **한 번에 시작**: 오른쪽 클릭 메뉴 "Tweezer로 문의하기" 또는 단축키(Ctrl/Cmd+Shift+Y)를 누르면 바로 고르기로 시작해요.
 - **큰 글씨 · 진하게 · 소리 신호**: 환경 설정에서 언제든 켜고 끌 수 있어요. 버튼과 글자는 크고 단순해요.
 
@@ -153,6 +155,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.4.1.
+- Icons/logo: reuse the existing store item assets; no change required for 0.4.2.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 adds the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button.

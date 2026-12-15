@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, formatPayloadMarkdown, LangboardError, LangboardSession, normalizeApiAddress, oauthScope, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, cardPresentation, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, formatPayloadMarkdown, LangboardError, LangboardSession, normalizeApiAddress, oauthScope, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -18,33 +18,38 @@ test("authorization failures carry a recoverable session-expiry code", () => {
   assert.equal(error.code, "auth_expired");
 });
 
-test("resource reads expose HTTP 401 so the panel can preserve the draft", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ detail: "token expired" }), {
-    status: 401,
-    headers: { "content-type": "application/json" },
-  }));
+// A rejected app request is about the credential or the board's grant; it must
+// never read as an expired sign-in session, which would log the user out.
+const appRejection = (status, detail) => async () => Response.json({ detail }, { status, headers: { "content-type": "application/json" } });
+
+test("app endpoint rejections name the credential or the board grant, never the sign-in session", async (context) => {
   const session = new LangboardSession("https://board.example", null, null);
-  await assert.rejects(
-    session.listResources("expired-token", "Board000001"),
-    (error) => error.code === "auth_expired" && error.status === 401,
-  );
+  const expired = context.mock.method(globalThis, "fetch", appRejection(401, "token expired"));
+  await assert.rejects(session.listResources("expired-token", "Board000001"), (error) => error.code === "app_credential" && error.status === 401);
+  expired.mock.restore();
+  context.mock.method(globalThis, "fetch", appRejection(403, "capability not granted"));
+  await assert.rejects(session.createAppCard("fixture", "Board000001", { resource_uid: "Site0000001", external_id: "e", title: "t" }), (error) => error.code === "app_denied" && error.status === 403);
 });
+
+const identityFor = (appKey) => async () => Response.json({ schema_version: 1, app_key: appKey, connection_uid: "Conn000001", credential_uid: "Cred000001", organization_uid: null });
 
 test("app card retries retain the same external identity and API destination", async (context) => {
   const bodies = [];
   context.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "https://board.example/apps/v1/boards/Board000001/cards");
     assert.equal(options.redirect, "error");
-    assert.equal(options.method, "POST");
     assert.equal(options.headers.Authorization, "Bearer fixture");
+    if (url === "https://board.example/apps/v1/identity") return identityFor("tweezer")();
+    assert.equal(url, "https://board.example/apps/v1/boards/Board000001/cards");
+    assert.equal(options.method, "POST");
     bodies.push(JSON.parse(options.body));
     return Response.json({ card_uid: "Card0000001", created: bodies.length === 1 });
   });
-  const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample", card_type: "element_feedback", presentation: TWEEZER_CARD_PRESENTATION };
+  const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample" };
+  const expected = { ...issue, card_type: "element_feedback", presentation: TWEEZER_CARD_PRESENTATION };
   const session = new LangboardSession("https://board.example", null, null);
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
-  assert.deepEqual(bodies, [issue, issue]);
+  assert.deepEqual(bodies, [expected, expected]);
 });
 
 test("Tweezer cards use the shared Langboard presentation contract", () => {
@@ -90,23 +95,34 @@ test("the app connection contract pages resources and reads an owned card", asyn
   assert.equal(requests[1].options.headers.Authorization, "Bearer fixture-token");
 });
 
-test("app card creation preserves the stable identity and sends only the app credential", async (context) => {
+test("app card creation sends only the app credential and keys the presentation to the installed app", async (context) => {
   let request;
   context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "https://board.example/apps/v1/identity") return identityFor("twizzer")();
     request = { url, options };
     return Response.json({ card_uid: "Card0000001", created: true, receipt_uid: "Receipt00001" }, { status: 201 });
   });
   const session = new LangboardSession("https://board.example", null, null);
   const receipt = await session.createAppCard("fixture-token", "Board000001", {
     resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
-    description: "Details", card_type: "element_feedback",
+    description: "Details",
   });
   assert.equal(receipt.card_uid, "Card0000001");
+  assert.equal(request.url, "https://board.example/apps/v1/boards/Board000001/cards");
   assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
   assert.deepEqual(JSON.parse(request.options.body), {
     resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
     description: "Details", card_type: "element_feedback",
+    presentation: { ...TWEEZER_CARD_PRESENTATION, key: "app.twizzer.element_feedback" },
   });
+});
+
+test("the presentation key follows the app key and refuses anything but a Langboard app key", () => {
+  assert.equal(cardPresentation().key, "app.tweezer.element_feedback");
+  assert.equal(cardPresentation("twizzer").key, "app.twizzer.element_feedback");
+  for (const key of ["", "Tweezer", "app.key", "twizzer ", null]) {
+    assert.throws(() => cardPresentation(key), (error) => error.code === "invalid_connection");
+  }
 });
 
 test("native OAuth board discovery can read starred boards separately", async () => {
@@ -392,103 +408,110 @@ function rejectingClient(result) {
   return { callTool: async () => result };
 }
 
+const REQUEST_UUID = "11111111-1111-4111-8111-111111111111";
+const uploadArgs = { project_uid: "Board000001", card_uid: "Card0000001", filename: "shot.jpg", file_data_base64: "ZmFrZQ==", request_uid: REQUEST_UUID };
+
+test("uploadAttachment calls upload_card_attachment with the host's required request UUID", async () => {
+  const calls = [];
+  const client = { callTool: async ({ name, arguments: args }) => {
+    calls.push({ name, args: { ...args } });
+    return { structuredContent: { uid: "Media000001", name: args.filename, card_uid: args.card_uid, request_uid: args.request_uid } };
+  } };
+  const session = new LangboardSession("https://board.example", client, null);
+  const receipt = await session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID });
+  assert.deepEqual(calls, [{ name: "upload_card_attachment", args: uploadArgs }]);
+  assert.equal(receipt.uid, "Media000001");
+});
+
+test("uploadAttachment refuses to start without a request UUID or a filename", async () => {
+  const client = rejectingClient({ structuredContent: { uid: "Media000001" } });
+  const session = new LangboardSession("https://board.example", client, null);
+  const invalid = (error) => error.code === "invalid_attachment";
+  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="), invalid);
+  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: "not-a-uuid" }), invalid);
+  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), invalid);
+});
+
+test("a file the card already holds is added on the host's confirmation under the same request UUID", async () => {
+  const calls = [];
+  const client = { callTool: async ({ name, arguments: args }) => {
+    calls.push({ name, args: { ...args } });
+    return calls.length === 1
+      ? { structuredContent: { confirmation_required: true, confirmation_token: "decision-1", request_uid: args.request_uid } }
+      : { structuredContent: { uid: "Media000002", request_uid: args.request_uid } };
+  } };
+  const session = new LangboardSession("https://board.example", client, null);
+  const receipt = await session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].name, "upload_card_attachment");
+  assert.equal("duplicate_action" in calls[0].args, false);
+  assert.equal(calls[1].args.duplicate_action, "add");
+  assert.equal(calls[1].args.confirmation_token, "decision-1");
+  assert.equal(calls[1].args.request_uid, REQUEST_UUID);
+  assert.equal(receipt.uid, "Media000002");
+});
+
 test("uploadAttachment maps size and media-type rejections for the panel", async () => {
-  const session = new LangboardSession("https://board.example", rejectingClient({ isError: true, content: [{ type: "text", text: "Attachment exceeds the 50 MB upload limit" }] }), null);
-  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="), (error) => error.code === "too_large");
-  const typed = new LangboardSession("https://board.example", rejectingClient({ isError: true, content: [{ type: "text", text: "media type video/x-broken is not supported" }] }), null);
-  await assert.rejects(typed.uploadAttachment("Board000001", "Card0000001", "clip.webm", "ZmFrZQ=="), (error) => error.code === "unsupported_type");
+  const limited = { isError: true, content: [{ type: "text", text: "Attachment exceeds the 50 MB upload limit" }] };
+  const typed = { isError: true, content: [{ type: "text", text: "media type video/x-broken is not supported" }] };
+  const session = new LangboardSession("https://board.example", rejectingClient(limited), null);
+  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), (error) => error.code === "too_large");
+  const unsupported = new LangboardSession("https://board.example", rejectingClient(typed), null);
+  await assert.rejects(unsupported.uploadAttachment("Board000001", "Card0000001", "clip.webm", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), (error) => error.code === "unsupported_type");
   const httpLimited = new LangboardSession("https://board.example", { callTool: async () => {
     const error = new Error("HTTP 413 while posting to the stream");
     error.status = 413;
     throw error;
   } }, null);
-  await assert.rejects(httpLimited.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="), (error) => error.code === "too_large");
+  await assert.rejects(httpLimited.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), (error) => error.code === "too_large");
 });
 
-test("uploadAttachment keeps the generic rejection for unmapped server errors", async () => {
-  const session = new LangboardSession("https://board.example", rejectingClient({ isError: true, content: [{ type: "text", text: "Error calling tool 'update_card'" }] }), null);
-  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="),
-    (error) => error.code === "native_command_rejected" && /Langboard rejected update_card/.test(error.message));
-  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "", "ZmFrZQ=="), (error) => error.code === "invalid_attachment");
-});
-
-const requestUidRequired = { isError: true, content: [{ type: "text", text: "1 validation error for call[update_card]\nchange.request_uid\n  Field required [type=missing]" }] };
-
-test("uploadAttachment retries once with request_uid when the host requires it", async () => {
+test("a rejected upload is never retried and an unmapped rejection stays generic", async () => {
   const calls = [];
-  const client = { callTool: async ({ name, arguments: args }) => {
-    // Snapshot the change: the retry mutates the shared args object afterwards.
-    calls.push({ name, args: { ...args, change: { ...args.change } } });
-    if (calls.length === 1) return requestUidRequired;
-    return { structuredContent: { uid: "Media000001", request_uid: args.change.request_uid } };
-  } };
-  const session = new LangboardSession("https://board.example", client, null);
-  const receipt = await session.uploadAttachment("Board000001", "Card0000001", "adapt-1.jpg", "ZmFrZQ==");
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].name, "update_card");
-  assert.equal("request_uid" in calls[0].args.change, false);
-  assert.match(calls[1].args.change.request_uid, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  assert.equal(receipt.request_uid, calls[1].args.change.request_uid);
-});
-
-test("uploadAttachment passes a caller request UUID through to the retry", async () => {
-  const calls = [];
+  const masked = { isError: true, content: [{ type: "text", text: "Error calling tool 'upload_card_attachment'" }] };
   const client = { callTool: async ({ arguments: args }) => {
     calls.push(args);
-    if (calls.length === 1) return requestUidRequired;
-    return { structuredContent: { uid: "Media000001" } };
+    return masked;
   } };
   const session = new LangboardSession("https://board.example", client, null);
-  await session.uploadAttachment("Board000001", "Card0000001", "adapt-2.jpg", "ZmFrZQ==",
-    { requestUuid: "11111111-1111-4111-8111-111111111111" });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].change.request_uid, "11111111-1111-4111-8111-111111111111");
-});
-
-test("uploadAttachment remembers one request UUID per filename across retries", async () => {
-  const calls = [];
-  const client = { callTool: async ({ arguments: args }) => {
-    calls.push({ ...args, change: { ...args.change } });
-    if (calls.length % 2 === 1) return requestUidRequired;
-    return { structuredContent: { uid: "Media000001" } };
-  } };
-  const session = new LangboardSession("https://board.example", client, null);
-  await session.uploadAttachment("Board000001", "Card0000001", "stable-a.jpg", "ZmFrZQ==");
-  await session.uploadAttachment("Board000001", "Card0000001", "stable-a.jpg", "ZmFrZQ==");
-  await session.uploadAttachment("Board000001", "Card0000001", "stable-b.jpg", "ZmFrZQ==");
-  assert.equal(calls.length, 6);
-  for (const first of calls.filter((_, index) => index % 2 === 0)) {
-    assert.equal("request_uid" in first.change, false);
-  }
-  assert.equal(calls[1].change.request_uid, calls[3].change.request_uid);
-  assert.notEqual(calls[5].change.request_uid, calls[3].change.request_uid);
-});
-
-test("uploadAttachment never retries after success or unrelated rejections", async () => {
-  const calls = [];
-  const okClient = { callTool: async ({ arguments: args }) => {
-    calls.push(args);
-    return { structuredContent: { uid: "Media000001" } };
-  } };
-  const okSession = new LangboardSession("https://board.example", okClient, null);
-  await okSession.uploadAttachment("Board000001", "Card0000001", "once.jpg", "ZmFrZQ==");
+  await assert.rejects(session.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID }),
+    (error) => error.code === "native_command_rejected" && /Langboard rejected the attachment upload/.test(error.message));
   assert.equal(calls.length, 1);
-  const limitedClient = { callTool: async ({ arguments: args }) => {
-    calls.push(args);
-    return { isError: true, content: [{ type: "text", text: "Attachment exceeds the 50 MB upload limit" }] };
-  } };
-  const limitedSession = new LangboardSession("https://board.example", limitedClient, null);
-  await assert.rejects(limitedSession.uploadAttachment("Board000001", "Card0000001", "once.jpg", "ZmFrZQ=="),
-    (error) => error.code === "too_large");
-  assert.equal(calls.length, 2);
-  const maskedClient = { callTool: async ({ arguments: args }) => {
-    calls.push(args);
-    return { isError: true, content: [{ type: "text", text: "Error calling tool 'update_card'" }] };
-  } };
-  const maskedSession = new LangboardSession("https://board.example", maskedClient, null);
-  await assert.rejects(maskedSession.uploadAttachment("Board000001", "Card0000001", "once.jpg", "ZmFrZQ=="),
-    (error) => error.code === "native_command_rejected");
-  assert.equal(calls.length, 3);
+  // An expired sign-in still reads as one, so the panel can ask for a new login.
+  const expired = new LangboardSession("https://board.example", rejectingClient({ isError: true, content: [{ type: "text", text: "403 Forbidden" }] }), null);
+  await assert.rejects(expired.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), (error) => error.code === "auth_expired");
+});
+
+test("an app-owned card's attachment goes to the owning app endpoint with its digest", async (context) => {
+  let request;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    request = { url, options };
+    return Response.json({ created: true, receipt: { attachment_uid: "Media000001", available: true } }, { status: 201 });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const receipt = await session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "tweezer-1-01.jpg",
+    new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }));
+  assert.equal(request.url, "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/attachments/tweezer-1-01.jpg");
+  assert.equal(request.options.method, "POST");
+  assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
+  const form = request.options.body;
+  assert.equal(form.get("sha256"), "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+  assert.equal(form.get("byte_size"), "3");
+  assert.equal(await form.get("attachment").text(), "\u0001\u0002\u0003");
+  assert.equal(receipt.receipt.attachment_uid, "Media000001");
+});
+
+test("an app attachment without a receipt, or a refused one, is an explicit failure", async (context) => {
+  const session = new LangboardSession("https://board.example", null, null);
+  const bytes = new Blob(["abc"], { type: "image/jpeg" });
+  context.mock.method(globalThis, "fetch", async () => Response.json({ created: false }));
+  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", bytes), (error) => error.code === "unknown_mutation");
+  context.mock.method(globalThis, "fetch", appRejection(403, "capability not granted"));
+  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", bytes), (error) => error.code === "app_denied");
+  const invalid = (error) => error.code === "invalid_attachment";
+  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", new Blob([])), invalid);
+  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="), invalid);
+  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "../shot.jpg", bytes), invalid);
 });
 
 test("payload markdown renders the environment block last and typed values when present", () => {

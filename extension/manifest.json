@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tweezer",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Pick page elements with comments, annotate them, and send them together as one Langboard card.",
   "permissions": [
     "activeTab",

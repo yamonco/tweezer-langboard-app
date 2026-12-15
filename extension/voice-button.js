@@ -2,8 +2,11 @@ import { ALLOW_BUTTON, ALLOW_HINT, OPENING_HINT, micUsable } from "./mic-permiss
 import { createVoiceInput, micDeniedMessage, voiceInputSupported } from "./speech.js";
 import { createVoiceMeter } from "./voice-meter.js";
 
-const LISTENING_HINT = "말씀하세요… 마이크 버튼을 다시 누르면 끝나요.";
+const LISTENING_HINT = "말씀하세요… 끝내려면 ■ 버튼을 누르세요.";
 const STARTING_HINT = "마이크 켜는 중…";
+// While listening the button is the stop button, for the eye (the square) and
+// for screen readers alike.
+export const STOP_LABEL = "받아쓰기 끝내기";
 // Chrome keeps reporting "listening" even when it hears nothing (another device, a
 // muted microphone); without this the user cannot tell a quiet room from a dead mic.
 export const NO_SOUND_HINT = "목소리가 들리지 않아요. 마이크에 가까이에서 천천히 말해 주세요.";
@@ -65,6 +68,7 @@ export function attachVoiceButton(button, {
     return { stop() {}, detach() {} };
   }
   const idleHint = hint?.textContent ?? "";
+  const idleLabel = button.getAttribute("aria-label") ?? "";
   let base = "";
   let allow = null;
   let wantsVoice = false; // this field is where the user asked to dictate
@@ -101,11 +105,17 @@ export function attachVoiceButton(button, {
     }, NO_SOUND_MS);
   };
 
+  const setLabel = (listening) => {
+    if (!idleLabel) return;
+    button.setAttribute("aria-label", listening ? STOP_LABEL : idleLabel);
+  };
+
   const applyState = (stateName, message = "") => {
     const listening = stateName === "listening";
     button.classList.toggle("is-listening", listening);
     button.classList.toggle("is-denied", stateName === "error" && message === micDeniedMessage);
     button.setAttribute("aria-pressed", listening ? "true" : "false");
+    setLabel(listening);
     if (listening) {
       void showMeter();
       armNoSound();
@@ -206,6 +216,7 @@ export function attachVoiceButton(button, {
       button.removeEventListener("click", onClick);
       button.classList.remove("is-listening", "is-denied");
       button.setAttribute("aria-pressed", "false");
+      setLabel(false);
       setHint(idleHint);
     },
   };
