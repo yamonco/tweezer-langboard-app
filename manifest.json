@@ -11,8 +11,7 @@
       "cards.create",
       "cards.read",
       "cards.presentation",
-      "resources.read",
-      "attachments.write"
+      "resources.read"
     ],
     "resource_types": [
       "site"

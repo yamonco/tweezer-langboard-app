@@ -53,9 +53,11 @@ Set the server to the Langboard API HTTPS origin. Tweezer expects the native
 OAuth issuer at `<api-origin>/mcp/oauth` and uses dynamic public-client
 registration with PKCE S256. The requested scope is `mcp:access` when the
 authorization-server metadata advertises it. Otherwise Tweezer requests every
-advertised scope except `offline_access`. A host configured with plain OIDC
-scopes rejects `mcp:access` at registration, so read `scopes_supported` from
-discovery before diagnosing a login failure.
+advertised scope. Where discovery offers both the `offline_access` scope and
+the `refresh_token` grant, Tweezer asks for them and registers for the grant;
+that is what keeps the sign-in across Chrome restarts. A host configured with
+plain OIDC scopes rejects `mcp:access` at registration, so read
+`scopes_supported` from discovery before diagnosing a login failure.
 
 | Setting | Required value |
 | --- | --- |
@@ -92,10 +94,10 @@ Tweezer is already a public store item — ID
 계획. Do not create a new item; upload updates to the same one to keep the
 identity and ratings.
 
-1. Upload `dist/tweezer-chrome-0.4.2-store.zip` — the key-stripped variant — to
-   the existing item. Confirm the printed version (0.4.2) and that the store ID
+1. Upload `dist/tweezer-chrome-0.5.0-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.5.0) and that the store ID
    still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
-2. **Store listing**: paste the 0.4.2 copy from
+2. **Store listing**: paste the 0.5.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
    experience (pick, confirm sheet, completion screen), and version notes.
@@ -106,7 +108,13 @@ identity and ratings.
    with the required request UUID), adds drag-to-select regions, shows the result
    card at the top after sending, and gives the panel a 초기화면 button and a stop
    button while dictating. It also stops a quick double press of the editor's 저장
-   from logging an error.
+   from logging an error. 0.5.0 keeps the sign-in on the device across Chrome
+   restarts (OAuth refresh; 로그아웃 revokes it), shows every photo in the card
+   body as well as among its attachments, stores the selector and position of
+   each pick as the card's own metadata, fills the panel with a picture of the
+   send while it is on its way, leaves only the result on screen after it, and
+   presents the title and detail boxes as single rounded fields with the
+   microphone inside.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use

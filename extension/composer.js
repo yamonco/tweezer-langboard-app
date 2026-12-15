@@ -16,19 +16,21 @@ import { applyPrefs, createPrefStore, playCue } from "./prefs.js";
 import { speak, stopSpeaking } from "./speech.js";
 import { getActiveServerExtra, listServers, rememberServer, setActiveServer } from "./server.js";
 import { markTourSeen, mountTour, openHelp, shouldShowTour } from "./onboarding.js";
-import { buildDraft, confirmSummary, previewFiles } from "./panel-draft.js";
+import { buildDraft, cardMetadata, confirmSummary, draftDescription, previewFiles } from "./panel-draft.js";
 import { createRecorder } from "./panel-record.js";
 import { createRecentCards } from "./panel-recent.js";
 import { createWorkspace } from "./panel-workspace.js";
 import { attachFieldVoice, createTabVoiceRelay, createVoiceCoordinator, MIC_ICON } from "./panel-voice.js";
 import { createMicPermission } from "./mic-permission.js";
 import { checkAddress, renderServerList } from "./panel-connection.js";
+import { clearAuth, keepAuthOutOfContentScripts, loadAuth, saveAuth } from "./auth-store.js";
 
 const byId = (id) => document.getElementById(id);
 const connection = byId("connection");
 const connectedBar = byId("connected-bar");
 const connectedOrigin = byId("connected-origin");
 const siteBadge = byId("site-badge");
+const signinNote = byId("signin-note");
 const disconnectButton = byId("disconnect");
 const feedback = byId("feedback");
 const signIn = connection.querySelector('button[type="submit"]');
@@ -81,11 +83,15 @@ const recentSection = byId("recent-section");
 const recentList = byId("recent-list");
 const overlayRoot = byId("overlay-root");
 const editor = byId("editor");
+const sending = byId("sending");
+const sendingStatus = byId("sending-status");
+const sendingBar = byId("sending-bar");
+const sendingShots = byId("sending-shots");
+const sendingSteps = [...byId("sending-steps").children];
 const fields = [board, column, priority, resource, credential, titleInput, detailsInput];
 
 const STORAGE_API_ORIGIN = "tweezer.apiOrigin";
 const STORAGE_SITE_BOARDS = "tweezer.siteBoards";
-const SESSION_AUTH_KEY = "tweezer.session";
 const SESSION_CREDS_KEY = "tweezer.boardCredentials";
 const AUTOSTART_KEY = "tweezer.autostart";
 const AUTOSTART_MAX_AGE_MS = 120_000;
@@ -113,6 +119,7 @@ const pinTabs = new Set();
 
 // --- Prefs ------------------------------------------------------------------------------------
 const prefStore = createPrefStore();
+keepAuthOutOfContentScripts();
 
 function syncPrefControls() {
   byId("toggle-large").setAttribute("aria-pressed", String(prefs.largeText));
@@ -139,6 +146,37 @@ function sayCue(kind, text) {
 function report(message) {
   status.textContent = message;
   if (!message) status.removeAttribute("title");
+  if (message && !sending.hidden) sendingStatus.textContent = message;
+}
+
+// --- Sending layer ----------------------------------------------------------------------------
+// While a report is on its way the whole panel is one picture of the send: the
+// picked shots rise into the plane, and the bar and the step lights follow the
+// real progress of the three steps.
+const sendingOrder = ["create", "upload", "finish"];
+
+function setSending(on, shots = []) {
+  sending.hidden = !on;
+  if (!on) return;
+  sendingShots.replaceChildren(...shots.slice(0, 5).map((src, index) => {
+    const image = new Image(48, 48);
+    image.src = src;
+    image.alt = "";
+    image.className = "sending-shot";
+    image.style.setProperty("--i", String(index));
+    return image;
+  }));
+  setProgress(0, "create");
+}
+
+function setProgress(fraction, step, message) {
+  sendingBar.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+  const reached = sendingOrder.indexOf(step) + (fraction >= 1 ? 1 : 0);
+  sendingSteps.forEach((item, index) => {
+    item.dataset.active = String(item.dataset.step === step && fraction < 1);
+    item.dataset.done = String(index < reached);
+  });
+  if (message) sendingStatus.textContent = message;
 }
 
 function reportError(error, stage) {
@@ -250,17 +288,19 @@ function onDraftChanged() {
 }
 
 // --- Session storage helpers ------------------------------------------------------------------
-async function saveSession(nextOrigin, accessToken, expiresAt) {
-  if (!chrome.storage?.session) return;
-  await chrome.storage.session.set({
-    [SESSION_AUTH_KEY]: { origin: nextOrigin, accessToken, expiresAt },
-  }).catch(() => {});
+// The sign-in outlives Chrome restarts and extension reloads. It is saved
+// whole, refresh token included, before the panel first uses it.
+async function saveSession(nextSession, nextOrigin) {
+  await saveAuth({
+    origin: nextOrigin,
+    accessToken: nextSession.accessToken,
+    expiresAt: nextSession.expiresAt,
+    refreshToken: nextSession.refreshToken,
+    clientId: nextSession.clientId,
+  });
 }
 
-async function clearSavedSession() {
-  if (!chrome.storage?.session) return;
-  await chrome.storage.session.remove(SESSION_AUTH_KEY).catch(() => {});
-}
+const clearSavedSession = () => clearAuth();
 
 async function loadBoardCredential(boardUid) {
   if (!chrome.storage?.session || !isNativeUid(boardUid)) return "";
@@ -299,6 +339,8 @@ function showConnectedState(targetOrigin) {
 }
 
 function showLoggedOutState() {
+  delete document.body.dataset.view;
+  signinNote.hidden = true;
   connection.hidden = false;
   connectedBar.hidden = true;
   disconnectButton.hidden = true;
@@ -458,9 +500,12 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   await setActiveServer({ origin: target }).catch(() => {});
   await chrome.storage.local.set({ [STORAGE_API_ORIGIN]: target }).catch(() => {});
   serverExtra = await getActiveServerExtra();
-  await saveSession(target, nextSession.accessToken, nextSession.expiresAt);
+  await saveSession(nextSession, target);
   const remembered = await refreshSiteMapping();
   renderBoards(projects, favoritesResult, draft?.board || workspaceBoard || remembered);
+  // Said only where Langboard issued a refresh token: that is what keeps the
+  // sign-in alive on this device.
+  signinNote.hidden = !nextSession.refreshToken;
   showConnectedState(target);
   await onBoardChanged();
   await recent.render();
@@ -485,23 +530,24 @@ async function restoreStartupState() {
     server.value = normalizeApiAddress(rememberedOrigin);
   }
   await recent.render();
-  if (!chrome.storage?.session) return;
-  const cached = (await chrome.storage.session.get(SESSION_AUTH_KEY).catch(() => ({})))[SESSION_AUTH_KEY];
-  if (!cached?.origin || !cached?.accessToken) return;
-  if (cached.expiresAt && Date.now() > cached.expiresAt - 30_000) {
-    await clearSavedSession();
-    return;
-  }
-  const hasPerm = await chrome.permissions.contains({ origins: [cached.origin + "/*"] }).catch(() => false);
+  const saved = await loadAuth().catch(() => null);
+  if (!saved) return;
+  const hasPerm = await chrome.permissions.contains({ origins: [saved.origin + "/*"] }).catch(() => false);
   if (!hasPerm) return;
   report("이전 로그인을 되찾는 중...");
   try {
-    const nextSession = await reconnectSdk(cached.origin, cached.accessToken, cached.expiresAt);
-    await finishConnect(nextSession, cached.origin, { restored: true });
-  } catch {
-    await clearSavedSession();
+    const nextSession = await reconnectSdk(saved.origin, saved);
+    await finishConnect(nextSession, saved.origin, { restored: true });
+  } catch (error) {
     showLoggedOutState();
-    report("");
+    if (error?.code === "auth_expired") {
+      // Langboard no longer knows this sign-in, so only a fresh one can do.
+      await clearSavedSession();
+      report("로그인이 풀렸어요. 다시 로그인하면 하던 일을 이어갈 수 있어요.");
+    } else {
+      // Offline, or Langboard busy: the saved sign-in stays for the next time.
+      report("LangBoard에 연결하지 못했어요. 인터넷이 연결되면 패널을 닫았다가 다시 열어 주세요.");
+    }
   }
 }
 
@@ -533,6 +579,7 @@ connection.addEventListener("submit", async (event) => {
 });
 
 disconnectButton.addEventListener("click", async () => {
+  await session?.revoke();
   await session?.close().catch(() => {});
   await clearSavedSession();
   draft = null;
@@ -998,41 +1045,39 @@ recordRemove.addEventListener("click", () => {
 });
 
 // --- Submission -------------------------------------------------------------------------------
-const blobOf = (dataUrl) => {
-  const [header, data] = String(dataUrl ?? "").split(",", 2);
-  const type = /^data:([^;,]+)/.exec(header)?.[1] || "application/octet-stream";
-  const bytes = Uint8Array.from(atob(data ?? ""), (char) => char.charCodeAt(0));
-  return new Blob([bytes], { type });
-};
-
-// A file the card already has is skipped on a retry. The lookup is best
-// effort: both upload paths replay an identical file instead of storing a
-// second copy, so a failed lookup never blocks the retry.
-async function alreadyUploaded(file) {
-  try {
-    return (await session.listAttachments(draft.board, draft.card))
-      .some((item) => item.name === file.filename || item.filename === file.filename);
-  } catch {
-    return false;
-  }
+// Evidence always goes through the person's own session, on a plain card and
+// on an app-owned one alike: Langboard keeps native attachments available to
+// users and user-delegated clients on app-owned cards, and only this upload
+// answers with the file address the card body needs to show the image.
+async function uploadFile(file, index) {
+  report(`자료 올리는 중... (${index + 1}/${draft.files.length})`);
+  const receipt = await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
+  if (!isNativeUid(receipt?.uid) && receipt?.replayed !== true) throw new Error("문의에서 자료를 확인하지 못했어요.");
+  if (typeof receipt?.url === "string" && receipt.url) draft.urls[file.filename] = receipt.url;
+  draft.uploaded.add(file.filename);
 }
 
-async function uploadFile(file, index) {
-  if (await alreadyUploaded(file)) return;
-  report(`자료 올리는 중... (${index + 1}/${draft.files.length})`);
-  if (draft.mode === "app") {
-    // The owning app attaches its own evidence through the app connection.
-    await session.uploadAppAttachment(credential.value.trim(), draft.board, draft.card, file.filename, blobOf(file.data_url), file.filename);
-  } else {
-    const receipt = await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
-    if (!isNativeUid(receipt?.uid) && receipt?.replayed !== true) throw new Error("문의에서 자료를 확인하지 못했어요.");
+// The files are on the card. Its body then shows them as images, and its own
+// metadata carries what was picked and where. Both are whole writes of the
+// frozen report, so a retry only writes what is missing.
+async function finishReport(report_) {
+  setProgress(0.85, "finish", "카드에 사진과 정보를 넣는 중...");
+  report("카드에 사진과 정보를 넣는 중...");
+  try {
+    await session.replaceCardDescription(report_.board, report_.card, draftDescription(report_, report_.urls));
+  } catch (error) {
+    // A host without body updates keeps the files as plain attachments.
+    if (error?.code !== "unsupported") throw error;
   }
-  draft.uploaded.add(file.filename);
+  await session.saveCardMetadata(report_.board, report_.card, cardMetadata(report_));
+  report_.finished = true;
 }
 
 // The card is created once; every file of the frozen report follows it.
 async function deliver(report_) {
-  if (!report_.card) {
+  const fresh = !report_.card;
+  if (fresh) {
+    setProgress(0.05, "create", "문의를 만드는 중...");
     report("문의를 만드는 중...");
     if (report_.mode === "app") {
       const receipt = await session.createAppCard(credential.value.trim(), report_.board, {
@@ -1054,7 +1099,25 @@ async function deliver(report_) {
     }
     lastReport = { board: report_.board, card: report_.card, title: report_.title };
   }
-  for (const [index, file] of report_.files.entries()) await uploadFile(file, index);
+  // A card made just now has no files yet. Only a retry reads the card's list
+  // back, so files that already arrived are skipped instead of sent again. The
+  // lookup is best effort: an identical upload replays instead of storing a
+  // second copy, so a failed lookup never blocks the retry.
+  const present = fresh ? new Set() : new Set((await session.listAttachments(report_.board, report_.card).catch(() => []))
+    .map((item) => item.name ?? item.filename));
+  const total = Math.max(1, report_.files.length);
+  let done = 0;
+  for (const file of report_.files) {
+    if (present.has(file.filename) || report_.uploaded.has(file.filename)) {
+      done += 1;
+      continue;
+    }
+    setProgress(0.15 + 0.6 * (done / total), "upload");
+    await uploadFile(file, done);
+    done += 1;
+    setProgress(0.15 + 0.6 * (done / total), "upload");
+  }
+  if (!report_.finished) await finishReport(report_);
 }
 
 // Everything the last report filled in. The board, its options and the app
@@ -1125,6 +1188,7 @@ async function runSubmit() {
   updateAll();
   signIn.disabled = true;
   fields.forEach((field) => { field.disabled = true; });
+  setSending(true, items.map((item) => item.image.data_url));
   try {
     // The draft freezes what is sent; an unchanged retry resends exactly this card.
     draft ??= await buildDraft({
@@ -1144,6 +1208,7 @@ async function runSubmit() {
       report,
     });
     draft.uploaded ??= new Set();
+    draft.urls ??= {};
     await deliver(draft);
 
     lastReport = { board: draft.board, card: draft.card, title: draft.title };
@@ -1155,6 +1220,10 @@ async function runSubmit() {
       at: Date.now(),
     }).catch(() => {});
 
+    // The bar is let to finish before the result takes over the panel.
+    setProgress(1, "finish", "다 보냈어요.");
+    sayCue("send", "보냈어요!");
+    await new Promise((resolve) => setTimeout(resolve, 650));
     draft = null;
     workspaceBoard = "";
     fields.forEach((field) => { field.disabled = false; });
@@ -1162,23 +1231,27 @@ async function runSubmit() {
     resetComposer();
     showDone();
     report("보냈어요! '문의 열기'에서 확인할 수 있어요.");
-    sayCue("send", "보냈어요!");
   } catch (error) {
     fields.forEach((field) => { field.disabled = false; });
     resource.disabled = resource.options.length <= 1;
     if (draft?.card) {
-      // The card exists; only its files are missing. The form is cleared like
-      // after any sent report, and the result card offers to finish the upload.
+      // The card exists; only its files or the finishing writes are missing.
+      // The form is cleared like after any sent report, and the result card
+      // offers to finish.
       const { title, hint } = friendlyError(error);
       pendingUpload = draft;
       draft = null;
       resetComposer();
-      showDone({ failed: pendingUpload.files.length - pendingUpload.uploaded.size });
-      report(`문의는 만들어졌지만 자료를 모두 올리지 못했어요. ${`${title} ${hint}`.trim()}`);
+      const failed = pendingUpload.files.filter((file) => !pendingUpload.uploaded.has(file.filename)).length;
+      showDone({ failed, unfinished: failed === 0 });
+      report(failed
+        ? `문의는 만들어졌지만 자료를 모두 올리지 못했어요. ${`${title} ${hint}`.trim()}`
+        : `문의와 자료는 올라갔지만 카드에 담기를 마치지 못했어요. ${`${title} ${hint}`.trim()}`);
     } else {
       reportError(error, "send");
     }
   } finally {
+    setSending(false);
     submitting = false;
     signIn.disabled = false;
     updateAll();
@@ -1186,15 +1259,19 @@ async function runSubmit() {
 }
 
 // --- Done card and follow-up ------------------------------------------------------------------
-function showDone({ failed = 0 } = {}) {
+function showDone({ failed = 0, unfinished = false } = {}) {
   doneTitle.textContent = lastReport?.title ?? "";
   doneOpen.href = lastReport ? linkFor(lastReport.board, lastReport.card) : "#";
-  doneWarning.textContent = failed > 0 ? `사진이나 영상 ${failed}개를 올리지 못했어요.` : "";
-  doneWarning.hidden = failed === 0;
-  doneRetry.hidden = failed === 0;
-  doneFollowup.hidden = failed > 0 || typeof session?.appendCardNote !== "function";
+  const incomplete = failed > 0 || unfinished;
+  doneWarning.textContent = failed > 0 ? `사진이나 영상 ${failed}개를 올리지 못했어요.` : unfinished ? "카드에 사진과 정보를 다 넣지 못했어요." : "";
+  doneWarning.hidden = !incomplete;
+  doneRetry.hidden = !incomplete;
+  doneRetry.textContent = failed > 0 ? "사진 다시 올리기" : "다시 넣기";
+  doneFollowup.hidden = incomplete || typeof session?.appendCardNote !== "function";
   followupBox.hidden = true;
   doneEl.hidden = false;
+  // From here on the result is the only thing on screen.
+  document.body.dataset.view = "result";
   // The send button sits at the bottom of a long form; the result is what comes next.
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -1244,6 +1321,7 @@ followupSend.addEventListener("click", async () => {
 function startNewReport() {
   if (submitting) return;
   stopPicking();
+  delete document.body.dataset.view;
   doneEl.hidden = true;
   draft = null;
   pendingUpload = null;

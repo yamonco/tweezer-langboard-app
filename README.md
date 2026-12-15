@@ -11,7 +11,10 @@ Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users
 - Cropped, annotated screenshots of what was picked ("지금 화면 통째로 담기" captures the whole view); full-page overview on by default (untick to leave it out); optional screen recording (compact WebM, ≤60 s / ≤4 MB, plus a storyboard JPEG) started from the same row as the other pick buttons.
 - Voice dictation in the comment box and panel (Chrome's Web Speech API; microphone used only when dictating) and optional spoken read-back of status messages. Chrome shows no microphone prompt inside a side panel, so the first mic press offers "마이크 허용하기", which opens a one-time permission tab; while dictating, a live level meter shows the voice is being heard, the microphone button becomes the stop button (■), and six silent seconds bring a plain hint.
 - Quick phrase chips, auto-suggested card title, and a confirm-before-send sheet listing exactly what will be sent (on by default, can be switched off).
-- Reassuring "보냈어요!" completion card shown at the top of the panel right after sending, with the form cleared; "새 문의하기" and the header's "초기화면" return to an empty report; "내가 보낸 문의" lists the last five cards.
+- While a report is on its way the whole panel is one picture of the send — the picked shots rise into a paper plane, with the real progress of the three steps (문의 만들기 → 사진 올리기 → 카드에 담기). Right after sending, the "보냈어요!" result card is the only thing on screen, with the form cleared; "새 문의하기" and the header's "초기화면" bring the empty report back; "내가 보낸 문의" lists the last five cards.
+- The card shows every photo in its body as well as among its attachments, and carries what was picked — CSS selector, position and size, page, comment — as the card's own metadata (`tweezer.*` keys), so the person fixing the page finds the exact spot.
+- Sign in once: the LangBoard sign-in is kept on the device (standard OAuth refresh), so Chrome restarts and extension updates no longer ask for it again. 로그아웃 ends it on the server too.
+- The title box and the detail box each read as one rounded field with the microphone inside it; the detail box grows with what is typed.
 - Auto-save: picked items and typed text survive an accidental panel close (session storage, largest screenshots dropped first near quota).
 - Follow-up: "이어서 설명 보내기" appends a dated note to the last card when the server supports description updates.
 - One-action start: toolbar click, right-click "Tweezer로 문의하기", or Ctrl/Cmd+Shift+Y opens the panel and starts picking; the toolbar click never closes the panel by accident.
@@ -31,7 +34,7 @@ Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users
 
 - Nothing is collected in the background; only what the user captures and confirms leaves the device.
 - The recording's interaction log stores clicks and field names/lengths only; typed values require an explicit opt-in, and password or secret fields are always redacted.
-- No analytics, ads, or trackers; the OAuth access token and draft live in session storage and clear when Chrome closes. See [docs/security.md](docs/security.md) for the full privacy policy.
+- No analytics, ads, or trackers; the sign-in stays in the device's extension storage (never Chrome account sync) and the draft in session storage. See [docs/security.md](docs/security.md) for the full privacy policy.
 
 ## Install
 
@@ -50,9 +53,9 @@ then `chrome://extensions → Developer mode → Load unpacked → dist/extensio
 Point Tweezer at your own LangBoard instance instead of the publisher's default (`https://api-langboard.yamon.io`). Requirements:
 
 - **HTTPS only** — the extension rejects non-https origins.
-- **OAuth discovery** — `GET /.well-known/oauth-authorization-server/mcp/oauth` must advertise issuer, registration, authorization, and token endpoints on the same origin under `/mcp/oauth`; dynamic public-client registration and PKCE S256 must be enabled.
-- **MCP stream** — `/mcp/oauth/stream` is the MCP endpoint Tweezer connects to with the user's access token (board discovery, card creation, `upload_card_attachment` with a request UUID, attachment readback).
-- **App endpoints** (connection credential) — `GET /apps/v1/identity`, `GET /apps/v1/boards/{board}/resources`, `POST|GET /apps/v1/boards/{board}/cards`, and `POST /apps/v1/boards/{board}/cards/{card}/attachments/{file_key}` for app-owned cards and their attachments (`attachments.write`).
+- **OAuth discovery** — `GET /.well-known/oauth-authorization-server/mcp/oauth` must advertise issuer, registration, authorization, and token endpoints on the same origin under `/mcp/oauth`; dynamic public-client registration and PKCE S256 must be enabled. To keep users signed in across Chrome restarts the host must also advertise the `offline_access` scope and the `refresh_token` grant and issue refresh tokens; without them Tweezer asks for a new sign-in whenever the access token has expired.
+- **MCP stream** — `/mcp/oauth/stream` is the MCP endpoint Tweezer connects to with the user's access token (board discovery, card creation, `upload_card_attachment` with a request UUID, attachment readback, revision-bound description updates, public card metadata).
+- **App endpoints** (connection credential) — `GET /apps/v1/identity`, `GET /apps/v1/boards/{board}/resources`, and `POST|GET /apps/v1/boards/{board}/cards` for app-owned cards. The card's files, body images and metadata go through the signed-in person's own session on app-owned cards too (see [docs/sdk-contract.md](docs/sdk-contract.md)).
 
 Users connect by typing the server address manually, or by pressing **서버 확인** (a discovery-based check that the address really is a LangBoard), or — zero typing — by opening a setup link:
 
@@ -91,7 +94,9 @@ Module map:
 | `extension/capture.js` | Viewport and full-page capture, cropping, highlight drawing. |
 | `extension/base64.js` | File bytes as data URLs (FileReader; the Buffer route under Node tests). |
 | `extension/editor.js` | Annotation of picked crops (arrow, pen, crop frame). |
-| `extension/langboard.js` | OAuth PKCE, MCP client, app endpoints, card-description markdown. |
+| `extension/langboard.js` | OAuth PKCE with refresh, MCP client, app endpoints, card-description markdown, body images, card metadata. |
+| `extension/auth-store.js` | The kept sign-in: `chrome.storage.local` record closed to content scripts, and the lock every panel window renews under. |
+| `extension/panel-draft.js` | The frozen draft: files, the evidence each file belongs to, body with images, card metadata, confirm summary. |
 | `extension/speech.js` | Dictation (webkitSpeechRecognition) and spoken read-back (speechSynthesis). |
 | `extension/mic-permission.js` | One-time microphone permission: state check, permission-tab page logic, result messages. |
 | `extension/voice-meter.js` | Level meter drawn while dictating (real microphone levels, or a listening motion). |

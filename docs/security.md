@@ -1,12 +1,12 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.4.2 of the Chrome extension "Tweezer".
+Effective for version 0.5.0 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 
 - Tweezer는 여러분이 누른 "담기", "녹화", "마이크" 등의 동작에만 반응해요. 배경에서 아무것도 수집하지 않아요.
 - 담은 사진, 의견, 화면 녹화는 오직 여러분이 연결한 LangBoard 서버(기본 주소 또는 자체 호스팅 주소)로만 전송돼요.
-- 로그인 토큰과 보내기 전 임시 저장 내용은 브라우저 안에만 있고, Chrome을 닫으면 지워져요.
+- 로그인 정보와 보내기 전 임시 저장 내용은 브라우저 안에만 있어요. 로그인은 이 기기에 유지되고(Chrome을 다시 켜도 다시 로그인하지 않아도 돼요), '로그아웃'을 누르면 곧바로 지워져요. 보내기 전 임시 저장 내용은 Chrome을 닫으면 지워져요.
 - 마이크 받아쓰기를 켜면 음성 인식은 Chrome 자체 기능이 처리해요. Tweezer나 LangBoard는 소리를 받지 않아요. 처음에 한 번은 마이크 허용을 위해 작은 탭이 열려요.
 - 광고, 분석, 추적 기능은 전혀 없어요. 문의: 아래 GitHub Issues.
 
@@ -24,7 +24,8 @@ When the user builds a report, Tweezer prepares:
 - **Full-page overview** — the current view and a stitched full-page screenshot. This option is on by default; the user can untick it before sending.
 - **Optional screen recording** — see the dedicated section below.
 - **Environment info** — browser name and version, operating system, screen size, and language, attached to every card.
-- **OAuth sign-in data** — a LangBoard access token obtained through Chrome's sign-in flow, used only to talk to the connected server.
+- **Card body and metadata** — the card shows each photo in its body as well as in its attachment list, and carries the per-pick facts above (selector, position and size, page address and title, text preview, comment) as the card's own metadata under `tweezer.*` keys, so whoever fixes the page can find the exact spot.
+- **OAuth sign-in data** — a LangBoard access token and a refresh token obtained through Chrome's sign-in flow, used only to talk to the connected server.
 
 Tweezer never takes screenshots on its own, and has no scheduled or background capture. The only typing Tweezer observes on the page is the recording interaction log described below — field names and lengths by default, values only on explicit opt-in.
 
@@ -40,10 +41,10 @@ Everything the user sends goes to exactly one place: **the LangBoard server the 
 
 Tweezer stores data only in Chrome extension storage on the user's device:
 
-- `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), and recent card links.
-- `chrome.storage.session`: the LangBoard OAuth access token and the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
+- `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), recent card links, and the LangBoard sign-in (access token, its expiry time, refresh token, and the client id of this install's registration).
+- `chrome.storage.session`: the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
 
-Nothing in local or session storage is sent anywhere except to the connected LangBoard host. Logging out (로그아웃) or removing the extension clears this data.
+The sign-in is kept in local storage so that it outlives Chrome restarts and extension updates; it is the standard "stay signed in on this device" arrangement. It is not synced through a Chrome account (the refresh token is single-use on LangBoard and is rotated on every use, so a copy on a second device would end the sign-in on both), and the storage area is closed to the picker script that runs inside web pages. Logging out (로그아웃) also ends the sign-in on the LangBoard server (token revocation) before the local copy is removed; removing the extension clears everything.
 
 ## Third-party processing
 
@@ -65,14 +66,14 @@ Recording only runs when the user clicks 녹화 시작 and confirms Chrome's own
 
 - **HTTPS only** — every server address must be an HTTPS origin; non-HTTPS origins are rejected.
 - **OAuth 2.0 with PKCE** — authorization-code flow with S256 code challenge, `state` and issuer validation, and dynamic public-client registration. Tweezer holds no client secrets and never asks for a LangBoard password.
-- **Token handling** — the access token lives only in Chrome session storage and is transmitted only to the connected LangBoard host over HTTPS. It is never placed in web pages, URLs of other services, or long-term storage.
+- **Token handling** — the access and refresh tokens live only in Chrome extension storage on the device, closed to content scripts, and are transmitted only to the connected LangBoard host over HTTPS. They are never placed in web pages, URLs of other services, or Chrome account sync. The access token is renewed through the standard OAuth refresh grant before it expires, and revoked on sign-out.
 - **No remote code** — every script is bundled in the extension package, loaded as MV3 modules under the platform content-security policy; no eval, no remote scripts, no code fetched at runtime.
 - **Least privilege** — permissions are requested narrowly and justified per permission on the store listing. The web-accessible setup page only parses a setup link and fills in a server address; it holds no data beyond that.
 
 ## Retention and deletion
 
 - Sent reports become cards in the connected LangBoard workspace; they are deleted there (by the user or the workspace administrator) using LangBoard's own card deletion.
-- Drafts and the access token sit in session storage and disappear when Chrome closes; 로그아웃 clears them immediately.
+- Drafts sit in session storage and disappear when Chrome closes. The sign-in sits in local storage and lasts until 로그아웃 (which revokes it on the server as well), until LangBoard withdraws it, or until the extension is removed.
 - Preferences, saved servers, site-board memory, and recent card links are removed by uninstalling the extension or clearing extension data from `chrome://extensions`.
 
 ## Google API Services User Data Policy — Limited Use

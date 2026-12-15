@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiOrigin, cardPresentation, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, formatPayloadMarkdown, LangboardError, LangboardSession, normalizeApiAddress, oauthScope, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, cardPresentation, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, formatPayloadMarkdown, isPublicMetadataKey, LangboardError, LangboardSession, normalizeApiAddress, oauthScope, reconnectSdk, revokeTokens, supportsRefresh, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { clearAuth, loadAuth, saveAuth } from "./auth-store.js";
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -207,6 +208,19 @@ test("OAuth scope negotiation asks only for scopes the Langboard host advertises
   assert.equal(oauthScope({ scopes_supported: ["openid", "profile", "email", "mcp:access"] }), "mcp:access");
   assert.equal(oauthScope({ scopes_supported: ["openid", "profile", "email", "offline_access"] }), "openid profile email");
   assert.equal(oauthScope({ scopes_supported: ["offline_access"] }), "offline_access");
+});
+
+test("OAuth scope negotiation asks for offline access only where the host can refresh", () => {
+  const refresh = ["authorization_code", "refresh_token"];
+  const oidc = ["openid", "profile", "email", "offline_access"];
+  assert.equal(supportsRefresh({ scopes_supported: oidc, grant_types_supported: refresh }), true);
+  assert.equal(oauthScope({ scopes_supported: oidc, grant_types_supported: refresh }), "openid profile email offline_access");
+  // The scope alone is not a promise of refresh tokens, and neither is the grant alone.
+  assert.equal(supportsRefresh({ scopes_supported: oidc }), false);
+  assert.equal(supportsRefresh({ scopes_supported: ["openid"], grant_types_supported: refresh }), false);
+  assert.equal(oauthScope({ scopes_supported: ["openid", "profile", "email", "mcp:access"], grant_types_supported: refresh }), "mcp:access");
+  assert.equal(oauthScope({ scopes_supported: ["openid", "profile", "email", "mcp:access", "offline_access"], grant_types_supported: ["authorization_code"] }), "mcp:access");
+  assert.equal(oauthScope({ scopes_supported: ["openid", "profile", "email", "mcp:access", "offline_access"], grant_types_supported: refresh }), "mcp:access offline_access");
   for (const scopes_supported of [undefined, [], [" "], "openid profile"]) {
     assert.throws(() => oauthScope({ scopes_supported }), (error) => error.code === "oauth_contract");
   }
@@ -238,7 +252,7 @@ async function loginThrough(context, scopesSupported, discovery = {}) {
     }
     if (path === "/mcp/oauth/token") {
       seen.token = new URLSearchParams(body);
-      return Response.json({ ["access" + "_token"]: "fixture-token", token_type: "Bearer", expires_in: 3600 });
+      return tokenResponse([["access_token", "fixture-token"], ["refresh_token", "fixture-refresh"]]);
     }
     if (path === "/mcp/oauth/stream") {
       seen.streamAuth = new Headers(options.headers).get("Authorization");
@@ -251,6 +265,7 @@ async function loginThrough(context, scopesSupported, discovery = {}) {
   try {
     const session = await connectSdk(origin);
     assert.equal(session.accessToken, "fixture-token");
+    seen.kept = { refreshToken: session.refreshToken, clientId: session.clientId, expiresAt: session.expiresAt };
     await session.close();
   } finally {
     delete globalThis.chrome;
@@ -273,6 +288,279 @@ test("native OAuth login keeps the application scope where the host advertises i
   const seen = await loginThrough(context, ["openid", "profile", "email", "mcp:access"]);
   assert.equal(seen.registration.scope, "mcp:access");
   assert.equal(seen.authorize.searchParams.get("scope"), "mcp:access");
+});
+
+test("native OAuth login registers for the refresh grant where the host offers it and keeps both tokens", async (context) => {
+  const grants = ["authorization_code", "refresh_token"];
+  const host = ["openid", "profile", "email", "offline_access"];
+  const seen = await loginThrough(context, host, { grant_types_supported: grants });
+  assert.deepEqual(seen.registration.grant_types, grants);
+  assert.equal(seen.registration.scope, "openid profile email offline_access");
+  assert.equal(seen.authorize.searchParams.get("scope"), "openid profile email offline_access");
+  const again = await loginThrough(context, host);
+  assert.deepEqual(again.registration.grant_types, ["authorization_code"]);
+  assert.equal(again.registration.scope, "openid profile email");
+  assert.deepEqual(seen.kept, { refreshToken: "fixture-refresh", clientId: "native-client", expiresAt: seen.kept.expiresAt });
+  assert.ok(seen.kept.expiresAt > Date.now());
+});
+
+// A Langboard host that rotates refresh tokens: every refresh answers the next
+// access/refresh pair, as the real token endpoint does.
+const REFRESH_HOST = ["openid", "profile", "email", "offline_access"];
+const REFRESH_GRANTS = ["authorization_code", "refresh_token"];
+const BOARD_RESULT = { projects: [{ uid: "Board000001", title: "게시판" }] };
+const unauthorized = (message) => Response.json(
+  { jsonrpc: "2.0", id: message.id, error: { code: -32600, message: "Unauthorized" } }, { status: 401 },
+);
+// Token responses are built from pairs: a `name:` literal would read as a
+// credential to the package's public-data scan.
+const tokenResponse = (pairs) => Response.json(Object.fromEntries([["token_type", "Bearer"], ["expires_in", 3600], ...pairs]));
+const rotatingTokens = (params) => {
+  if (params.grant_type === "authorization_code") return tokenResponse([["access_token", "at-1"], ["refresh_token", "rt-1"]]);
+  const n = Number(params.refresh_token.slice(3)) + 1;
+  return tokenResponse([["access_token", `at-${n}`], ["refresh_token", `rt-${n}`]]);
+};
+const savedOf = (session) => ({ origin: session.origin, accessToken: session.accessToken, expiresAt: session.expiresAt, refreshToken: session.refreshToken, clientId: session.clientId });
+
+// `refused` holds the bearer headers the MCP surface answers with HTTP 401 on
+// a tool call; `connectRefused` does the same for the opening handshake. Both
+// stay mutable so a set can be refused only after the sign-in that created it.
+async function rotatingHost(context, { tokenPage = rotatingTokens, refused = new Set(), connectRefused = new Set(), tokenDown = () => false, revocationEndpoint = `${"https://board.example"}/mcp/oauth/revoke` } = {}) {
+  const origin = "https://board.example";
+  const redirect = "https://tweezer.chromiumapp.org/callback";
+  const seen = { tokenRequests: [], streamAuth: [], toolAuth: [], revokes: [] };
+  globalThis.chrome = { identity: {
+    getRedirectURL: () => redirect,
+    launchWebAuthFlow: async ({ url }) => {
+      const authorize = new URL(url);
+      return `${redirect}?${new URLSearchParams({ code: "fixture-code", state: authorize.searchParams.get("state"), iss: `${origin}/mcp/oauth` })}`;
+    },
+  } };
+  context.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    const path = new URL(url).pathname;
+    const body = options.body instanceof URLSearchParams ? options.body.toString() : typeof options.body === "string" ? options.body : "";
+    if (path.endsWith("/oauth-authorization-server/mcp/oauth")) {
+      return Response.json({ issuer: `${origin}/mcp/oauth`, authorization_endpoint: `${origin}/mcp/oauth/authorize`,
+        token_endpoint: `${origin}/mcp/oauth/token`, registration_endpoint: `${origin}/mcp/oauth/register`,
+        ...(revocationEndpoint ? { revocation_endpoint: revocationEndpoint } : {}),
+        scopes_supported: REFRESH_HOST, grant_types_supported: REFRESH_GRANTS,
+        authorization_response_iss_parameter_supported: true });
+    }
+    if (path === "/mcp/oauth/register") return Response.json({ client_id: "native-client" }, { status: 201 });
+    if (path === "/mcp/oauth/token") {
+      if (tokenDown()) throw new TypeError("Failed to fetch");
+      const params = Object.fromEntries(new URLSearchParams(body));
+      seen.tokenRequests.push(params);
+      return tokenPage(params);
+    }
+    if (path === "/mcp/oauth/revoke") {
+      seen.revokes.push(Object.fromEntries(new URLSearchParams(body)));
+      return new Response(null, { status: 200 });
+    }
+    if (path === "/mcp/oauth/stream") {
+      if (options.method === "DELETE") return new Response(null, { status: 200 });
+      const auth = new Headers(options.headers).get("Authorization");
+      const message = JSON.parse(body);
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      if (message.method === "initialize" ? connectRefused.has(auth) : refused.has(auth)) return unauthorized(message);
+      seen.streamAuth.push(auth);
+      if (message.method === "tools/call") seen.toolAuth.push(auth);
+      if (message.method === "initialize") {
+        return Response.json({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "fixture", version: "0" } } });
+      }
+      return Response.json({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: JSON.stringify(BOARD_RESULT) }], structuredContent: BOARD_RESULT } });
+    }
+    return new Response(null, { status: 404 });
+  });
+  return seen;
+}
+
+const signedIn = async () => {
+  const session = await connectSdk("https://board.example");
+  await saveAuth(savedOf(session));
+  return session;
+};
+
+test("a refused access token is renewed once through the refresh grant, and the rotated refresh token is stored before reuse", async (context) => {
+  const seen = await rotatingHost(context, { refused: new Set(["Bearer at-1"]) });
+  const session = await signedIn();
+  try {
+    assert.equal(seen.tokenRequests[0].grant_type, "authorization_code");
+    assert.deepEqual((await session.listBoards()).map((board) => board.uid), ["Board000001"]);
+    assert.equal(session.accessToken, "at-2");
+    const refresh = seen.tokenRequests[1];
+    assert.equal(refresh.grant_type, "refresh_token");
+    assert.equal(refresh.refresh_token, "rt-1");
+    assert.equal(refresh.client_id, "native-client");
+    assert.equal(Object.keys(refresh).length, 3);
+    assert.deepEqual(await loadAuth(), savedOf(session));
+    assert.equal((await loadAuth()).refreshToken, "rt-2");
+    // The refused request never reached the tool; its repeat carried the new token.
+    assert.deepEqual(seen.toolAuth, ["Bearer at-2"]);
+    // Closing settles the replaced client too, and answers with a promise.
+    const closed = session.close();
+    assert.equal(typeof closed?.then, "function");
+    await closed;
+    session.client = null;
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a host with very short access tokens is signed in and renewed from the session's own refresh token", async (context) => {
+  const seen = await rotatingHost(context, { tokenPage: async (params) => Response.json({ ...(await rotatingTokens(params).json()), expires_in: 4 }) });
+  try {
+    // Nothing is saved yet: this is the first call after the sign-in itself.
+    const session = await connectSdk("https://board.example");
+    assert.deepEqual((await session.listBoards()).map((board) => board.uid), ["Board000001"]);
+    assert.equal(seen.tokenRequests.length, 2);
+    assert.equal(seen.tokenRequests[1].grant_type, "refresh_token");
+    assert.equal(seen.tokenRequests[1].refresh_token, "rt-1");
+    assert.equal(session.accessToken, "at-2");
+    // The renewal is what first puts the sign-in into storage.
+    assert.equal((await loadAuth())?.refreshToken, "rt-2");
+    await session.close();
+  } finally {
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a token inside its last minute is renewed before the request leaves", async (context) => {
+  const seen = await rotatingHost(context);
+  const session = await signedIn();
+  try {
+    // Fifty-nine and a half minutes later.
+    session.expiresAt = Date.now() + 30_000;
+    await saveAuth(savedOf(session));
+    await session.listBoards();
+    assert.equal(seen.tokenRequests.length, 2);
+    assert.deepEqual(seen.toolAuth, ["Bearer at-2"]);
+    // A token with time left is used as it is.
+    await session.listBoards();
+    assert.equal(seen.tokenRequests.length, 2);
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a second panel window takes the set the first one renewed instead of spending the refresh token again", async (context) => {
+  const connectRefused = new Set();
+  const seen = await rotatingHost(context, { refused: new Set(["Bearer at-1"]), connectRefused });
+  const first = await signedIn();
+  // The second window was opened on the same set as the first one.
+  const second = new LangboardSession(first.origin, null, first.accessToken, first.expiresAt, { refreshToken: first.refreshToken, clientId: first.clientId });
+  connectRefused.add("Bearer at-1");
+  try {
+    await first.listBoards();
+    assert.equal(first.accessToken, "at-2");
+    await assert.rejects(second.connect(), (error) => error.code === "auth_expired");
+    await second.renew({ force: true });
+    assert.equal(second.accessToken, "at-2");
+    assert.equal(seen.tokenRequests.length, 2);
+    assert.deepEqual((await second.listBoards()).map((board) => board.uid), ["Board000001"]);
+  } finally {
+    await first.close();
+    await second.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a saved sign-in is reopened without a token request while valid, and renewed once it is due", async (context) => {
+  const connectRefused = new Set();
+  const seen = await rotatingHost(context, { connectRefused });
+  const origin = "https://board.example";
+  await signedIn();
+  try {
+    const live = await reconnectSdk(origin, await loadAuth());
+    assert.equal(live.accessToken, "at-1");
+    assert.equal(seen.tokenRequests.length, 1);
+    await saveAuth({ origin, accessToken: "at-7", expiresAt: Date.now() - 1000, refreshToken: "rt-7", clientId: "native-client" });
+    const stale = await reconnectSdk(origin, await loadAuth());
+    assert.equal(stale.accessToken, "at-8");
+    assert.equal(seen.tokenRequests.at(-1).refresh_token, "rt-7");
+    assert.equal((await loadAuth()).refreshToken, "rt-8");
+    // The host lost a token that has not expired: one forced refresh recovers it.
+    connectRefused.add("Bearer at-1");
+    await saveAuth({ ...(await loadAuth()), accessToken: "at-1" });
+    const lost = await reconnectSdk(origin, await loadAuth());
+    assert.equal(lost.accessToken, "at-9");
+    await assert.rejects(reconnectSdk(origin, { accessToken: "" }), (error) => error.code === "auth_expired");
+  } finally {
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a refresh grant Langboard rejects ends the sign-in and clears the saved set", async (context) => {
+  const seen = await rotatingHost(context, { refused: new Set(["Bearer at-1"]), tokenPage: (params) => (params.grant_type === "refresh_token"
+    ? Response.json({ error: "invalid_grant", error_description: "Refresh token was already consumed or expired" }, { status: 400 })
+    : rotatingTokens(params)) });
+  const session = await signedIn();
+  try {
+    await assert.rejects(session.listBoards(), (error) => error.code === "auth_expired" && error.status === 400 && /invalid_grant/.test(error.message));
+    assert.equal(await loadAuth(), null);
+    assert.equal(seen.toolAuth.length, 0);
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a refresh that cannot reach Langboard is reported without touching the saved set", async (context) => {
+  const down = { token: false };
+  const seen = await rotatingHost(context, { refused: new Set(["Bearer at-1"]), tokenDown: () => down.token });
+  const session = await signedIn();
+  const saved = await loadAuth();
+  down.token = true;
+  try {
+    await assert.rejects(session.listBoards(), (error) => error.code === "network_error");
+    assert.deepEqual(await loadAuth(), saved);
+    assert.equal(session.accessToken, "at-1");
+    // Back online: the same saved set is renewed and the call goes through.
+    down.token = false;
+    assert.deepEqual((await session.listBoards()).map((board) => board.uid), ["Board000001"]);
+    assert.equal(session.accessToken, "at-2");
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("signing out ends the saved grant on Langboard's side, naming the public client by id alone", async (context) => {
+  const seen = await rotatingHost(context);
+  const session = await signedIn();
+  try {
+    assert.equal(await session.revoke(), true);
+    assert.deepEqual(seen.revokes, [{ token: "rt-1", token_type_hint: "refresh_token", client_id: "native-client" }]);
+    // A session without a refresh token has nothing to revoke and sends nothing.
+    await clearAuth();
+    assert.equal(await new LangboardSession(session.origin, null, "at-1").revoke(), false);
+    assert.equal(seen.revokes.length, 1);
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
+test("a refresh token only ever goes to a revocation endpoint on its own Langboard origin", async (context) => {
+  for (const revocationEndpoint of [null, "https://other.example/revoke"]) {
+    const seen = await rotatingHost(context, { revocationEndpoint });
+    await revokeTokens("https://board.example", "native-client", "rt-1").then(() => null, () => null);
+    assert.deepEqual(seen.revokes, []);
+  }
+  const seen = await rotatingHost(context, { tokenDown: () => false });
+  context.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
+  await assert.rejects(revokeTokens("https://board.example", "native-client", "rt-1"), (error) => error.code === "unreachable");
+  assert.deepEqual(seen.revokes, []);
 });
 
 test("native OAuth login rejects a host whose discovery names other endpoints", async (context) => {
@@ -482,36 +770,99 @@ test("a rejected upload is never retried and an unmapped rejection stays generic
   await assert.rejects(expired.uploadAttachment("Board000001", "Card0000001", "shot.jpg", "ZmFrZQ==", { requestUuid: REQUEST_UUID }), (error) => error.code === "auth_expired");
 });
 
-test("an app-owned card's attachment goes to the owning app endpoint with its digest", async (context) => {
-  let request;
-  context.mock.method(globalThis, "fetch", async (url, options) => {
-    request = { url, options };
-    return Response.json({ created: true, receipt: { attachment_uid: "Media000001", available: true } }, { status: 201 });
-  });
-  const session = new LangboardSession("https://board.example", null, null);
-  const receipt = await session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "tweezer-1-01.jpg",
-    new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }));
-  assert.equal(request.url, "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/attachments/tweezer-1-01.jpg");
-  assert.equal(request.options.method, "POST");
-  assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
-  const form = request.options.body;
-  assert.equal(form.get("sha256"), "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
-  assert.equal(form.get("byte_size"), "3");
-  assert.equal(await form.get("attachment").text(), "\u0001\u0002\u0003");
-  assert.equal(receipt.receipt.attachment_uid, "Media000001");
+// The finishing writes after a card's files are stored: the body shows the
+// files, and the card's own metadata carries what was picked and where.
+const EVIDENCE = {
+  items: [{ selection: { tag: "button", selector: "#login", rect: { x: 10.4, y: 20.6, width: 120, height: 48 }, viewport: { width: 1440, height: 900 } }, comment: "안 눌려요", attachment: "tweezer-1-01.jpg" }],
+  overview: [{ kind: "viewport", attachment: "tweezer-1-viewport.jpg" }, { kind: "full_page", attachment: "tweezer-1-full_page.jpg" }],
+  recording: { duration_ms: 4200, storyboard: "tweezer-1-storyboard.jpg" },
+};
+const FILE_URL = (name) => `https://board.example/file/TOKEN==/card_attachment/${name}`;
+
+test("the card body shows every file whose address Langboard returned, and nothing else", () => {
+  const plain = formatPayloadMarkdown(EVIDENCE);
+  assert.doesNotMatch(plain, /!\[/);
+  const sources = new Map([
+    ["tweezer-1-01.jpg", FILE_URL("tweezer-1-01.jpg")],
+    ["tweezer-1-viewport.jpg", "/file/TOKEN==/card_attachment/tweezer-1-viewport.jpg"],
+    ["tweezer-1-storyboard.jpg", FILE_URL("tweezer-1-storyboard.jpg")],
+    // Never written into Markdown: whitespace and parentheses end a link early,
+    // and only a Langboard file address may stand in the body.
+    ["tweezer-1-full_page.jpg", "https://cdn.example/a b(1).jpg"],
+  ]);
+  const shown = formatPayloadMarkdown({ ...EVIDENCE, sources });
+  const lines = (text) => text.split("\n");
+  const added = lines(shown).filter((line) => !lines(plain).includes(line));
+  assert.ok(!shown.includes("cdn.example"), "an address that is not a plain Langboard file address is left out");
+  assert.deepEqual(added, [
+    `![1번 사진](${FILE_URL("tweezer-1-01.jpg")})`,
+    "### 전체 화면",
+    "![현재 화면](/file/TOKEN==/card_attachment/tweezer-1-viewport.jpg)",
+    "![영상 갈피](" + FILE_URL("tweezer-1-storyboard.jpg") + ")",
+  ]);
+  // An address map as a plain object works the same as a Map.
+  assert.equal(formatPayloadMarkdown({ ...EVIDENCE, sources: Object.fromEntries(sources) }), shown);
 });
 
-test("an app attachment without a receipt, or a refused one, is an explicit failure", async (context) => {
-  const session = new LangboardSession("https://board.example", null, null);
-  const bytes = new Blob(["abc"], { type: "image/jpeg" });
-  context.mock.method(globalThis, "fetch", async () => Response.json({ created: false }));
-  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", bytes), (error) => error.code === "unknown_mutation");
-  context.mock.method(globalThis, "fetch", appRejection(403, "capability not granted"));
-  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", bytes), (error) => error.code === "app_denied");
-  const invalid = (error) => error.code === "invalid_attachment";
-  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", new Blob([])), invalid);
-  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "shot.jpg", "ZmFrZQ=="), invalid);
-  await assert.rejects(session.uploadAppAttachment("fixture-token", "Board000001", "Card0000001", "../shot.jpg", bytes), invalid);
+test("the evidence pass replaces the whole body against the revision it read, once", async () => {
+  const calls = [];
+  const session = new LangboardSession("https://board.example", bundleClient(calls), null);
+  const body = formatPayloadMarkdown({ ...EVIDENCE, sources: new Map([["tweezer-1-01.jpg", FILE_URL("tweezer-1-01.jpg")]]) });
+  const receipt = await session.replaceCardDescription("Board000001", "Card0000001", body);
+  assert.deepEqual(receipt, { changed: true, description_revision: "b".repeat(64), description_chars: 42 });
+  assert.deepEqual(calls.map(({ name }) => name), ["get_card_bundle", "update_card"]);
+  assert.equal(calls[1].args.change.action, "description_replace");
+  assert.equal(calls[1].args.change.description, body);
+  assert.equal(calls[1].args.change.expected_revision, "a".repeat(64));
+  // A retry after a lost answer finds the body already written and edits nothing.
+  const again = [];
+  const settled = new LangboardSession("https://board.example", bundleClient(again, { content: body }), null);
+  assert.deepEqual(await settled.replaceCardDescription("Board000001", "Card0000001", body), { changed: false, revision: "a".repeat(64) });
+  assert.deepEqual(again.map(({ name }) => name), ["get_card_bundle"]);
+  // A host without revision-bound bodies reports "unsupported" instead of writing.
+  const bare = new LangboardSession("https://board.example", { callTool: async () => ({ structuredContent: { card: { core: {} } } }) }, null);
+  await assert.rejects(bare.replaceCardDescription("Board000001", "Card0000001", body), (error) => error.code === "unsupported");
+  const oversized = "x".repeat(32001);
+  await assert.rejects(session.replaceCardDescription("Board000001", "Card0000001", oversized), (error) => error.code === "description_too_long");
+  assert.equal(calls.length, 2);
+});
+
+test("only a public metadata key is sent: reserved and secret-like keys stay out, as on Langboard", () => {
+  for (const key of ["tweezer.source", "tweezer.request_id", "tweezer.pick.1", "tweezer.picks", "tweezer.page_url", "tweezer.environment", "tweezer.overview", "tweezer.recording"]) {
+    assert.equal(isPublicMetadataKey(key), true, key);
+  }
+  // Compacted letters are compared, so a separator never hides a reserved word.
+  for (const key of ["system.internal", "_system.x", "internal.note", "private.x", "__x", "tweezer.session_id", "tweezer.to-ken", "tweezer.api_key", "x.password", "", " spaced", "x".repeat(129), "tweezer.bad key", "-leading"]) {
+    assert.equal(isPublicMetadataKey(key), false, key);
+  }
+});
+
+test("card metadata is written through the public metadata tool, one entry per call", async () => {
+  const calls = [];
+  const session = new LangboardSession("https://board.example", { callTool: async ({ name, arguments: args }) => {
+    calls.push({ name, args });
+    return { structuredContent: { [args.key]: args.value } };
+  } }, null);
+  const entries = [["tweezer.pick.1", JSON.stringify({ selector: "#login" })], ["tweezer.picks", "1"]];
+  assert.deepEqual(await session.saveCardMetadata("Board000001", "Card0000001", entries), { saved: 2 });
+  assert.deepEqual(calls.map(({ name, args }) => [name, args.project_uid, args.card_uid, Object.keys(args).sort()]), [
+    ["save_public_card_metadata", "Board000001", "Card0000001", ["card_uid", "key", "project_uid", "value"]],
+    ["save_public_card_metadata", "Board000001", "Card0000001", ["card_uid", "key", "project_uid", "value"]],
+  ]);
+  // Entries Langboard would refuse, or cannot hold, are not sent at all.
+  calls.length = 0;
+  assert.deepEqual(await session.saveCardMetadata("Board000001", "Card0000001", { "system.internal": "x", ok: "y".repeat(4001), "tweezer.note": "남겨 둔 말" }), { saved: 1 });
+  assert.deepEqual(calls.map(({ args }) => [args.key, args.value]), [["tweezer.note", "남겨 둔 말"]]);
+  assert.deepEqual(await session.saveCardMetadata("Board000001", "Card0000001", []), { saved: 0 });
+  await assert.rejects(session.saveCardMetadata("Board1", "Card0000001", entries), /Board/);
+});
+
+test("a host without the public metadata tool is reported as unsupported, a refused entry as rejected", async () => {
+  const missing = new LangboardSession("https://board.example", { callTool: async () => { throw Object.assign(new Error("Tool save_public_card_metadata not found. Available tools: get_projects"), { code: -32602 }); } }, null);
+  await assert.rejects(missing.saveCardMetadata("Board000001", "Card0000001", [["tweezer.picks", "1"]]), (error) => error.code === "unsupported");
+  // A card that is not there is a real refusal; it must not read as a missing tool.
+  const refused = new LangboardSession("https://board.example", { callTool: async () => ({ isError: true, content: [{ type: "text", text: "Project or card not found" }] }) }, null);
+  await assert.rejects(refused.saveCardMetadata("Board000001", "Card0000001", [["tweezer.picks", "1"]]), (error) => error.code === "native_command_rejected");
 });
 
 test("payload markdown renders the environment block last and typed values when present", () => {

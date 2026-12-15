@@ -23,7 +23,7 @@ The browser translates page language into the Langboard `element_feedback` card 
 - **Site mapping** means a hostname-to-board UID suggestion stored in Chrome local storage.
 - **Setup link** means a `chrome-extension://…/setup.html#server=…` link built from an installed ID.
 
-OAuth access and app-connection credentials have separate owners. OAuth discovers boards and invokes native user actions. The app connection reads approved resources and creates app-owned cards. The panel keeps both credentials in memory only; the OAuth access token and unsent draft additionally mirror into session storage for recovery.
+OAuth access and app-connection credentials have separate owners. OAuth discovers boards and invokes native user actions. The app connection reads approved resources and creates app-owned cards. The sign-in (access token, refresh token, client id) is kept in `chrome.storage.local` through `auth-store.js`, closed to content scripts and renewed under a Web Lock shared by every panel window (`LangboardSession.renew`), so it outlives Chrome restarts; the app-connection credential and the unsent draft stay in session storage.
 
 ## Change ownership
 

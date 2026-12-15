@@ -1,10 +1,10 @@
-# Chrome Web Store listing — Tweezer 0.4.2
+# Chrome Web Store listing — Tweezer 0.5.0
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.4.2-store.zip` (no manifest key — the store keeps the
+`dist/tweezer-chrome-0.5.0-store.zip` (no manifest key — the store keeps the
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
@@ -42,6 +42,9 @@ English (123 chars, for an English locale variant):
 - **보내기 전 확인**: 사진, 의견, 페이지 주소, (선택한) 화면 녹화가 무엇인지 보내기 전에 모두 보여 줘요.
 - **보냈어요 확인**: 보내면 화면 맨 위에 '보냈어요!'와 카드 링크가 바로 보이고, '새 문의하기'로 깔끔하게 다음 문의를 시작해요. '내가 보낸 문의'에서 최근 보낸 카드를 다시 열 수 있어요.
 - **자동 저장**: 실수로 패널을 닫아도 담은 사진과 적은 글이 남아 있어요.
+- **한 번만 로그인**: 로그인은 이 기기에 유지돼요. Chrome을 다시 켜도, 확장이 업데이트돼도 다시 로그인하지 않아도 돼요.
+- **카드에 바로 보이는 사진**: 보낸 사진은 첨부 파일뿐 아니라 카드 글 속에도 바로 보여요. 고른 곳의 위치와 선택자도 카드 정보에 함께 남아 고치는 사람이 바로 찾을 수 있어요.
+- **보내는 동안 한눈에**: 보내는 동안 패널 전체가 보내는 그림으로 바뀌고 진행 상황을 보여줘요. 보낸 뒤에는 결과 화면만 깔끔하게 남아요.
 - **화면 녹화 (선택)**: '영상 남기기' 버튼 하나로 문제 상황을 최대 60초, 4MB 크기의 압축 WebM으로 담아 함께 보낼 수 있어요. 기본 설정으로는 입력한 글자 내용은 기록하지 않아요.
 - **전체 화면 사진**: 고른 곳뿐 아니라 전체 화면 사진도 기본으로 함께 보내요 (보내기 전에 체크를 해제하면 뺄 수 있어요).
 - **초기화면**: 맨 위의 '초기화면' 버튼으로 언제든 처음 화면으로 돌아올 수 있어요. 보내지 않은 내용이 있으면 먼저 물어봐요.
@@ -50,7 +53,7 @@ English (123 chars, for an English locale variant):
 
 **어디로 보내요?**
 
-보고 내용은 사용자가 연결한 LangBoard 서버로만 보내집니다. 기본 주소는 https://api-langboard.yamon.io 이며, 조직이 자체 서버를 쓰면 그 주소로 보내세요. Tweezer는 그 외 어디에도 데이터를 전송하지 않습니다. 로그인 토큰과 임시 저장 내용은 브라우저 안에만 있고 Chrome을 닫으면 지워집니다.
+보고 내용은 사용자가 연결한 LangBoard 서버로만 보내집니다. 기본 주소는 https://api-langboard.yamon.io 이며, 조직이 자체 서버를 쓰면 그 주소로 보내세요. Tweezer는 그 외 어디에도 데이터를 전송하지 않습니다. 로그인 정보는 이 기기 안에만 보관되며 '로그아웃'을 누르면 지워집니다. 보내기 전 임시 저장 내용은 Chrome을 닫으면 지워집니다.
 
 **자체 서버 설치 (셀프 호스팅)**
 
@@ -78,9 +81,9 @@ LangBoard를 직접 운영하는 조직은 아래 주소 형식의 설치 링크
 
 Tweezer is built for elderly, non-technical users: large-text and high-contrast modes, big buttons, plain-Korean messages, an optional voice read-back of status messages, and a first-use tour. The big button always leads to the next step.
 
-Highlights: voice dictation (Chrome's built-in speech service; microphone is only needed when you use it), quick phrase chips, an auto-suggested card title, reassuring "sent" screen with the card link, "my recent requests" status in plain words, auto-save of picks and typed text if the panel closes, optional screen recording (compact WebM, max 60 s / 4 MB; typed values are not recorded unless you opt in), right-click menu and Ctrl/Cmd+Shift+Y shortcut to start immediately, and environment info (browser, OS, screen size, language) attached to every report.
+Highlights: sign in once and stay signed in on this device, voice dictation (Chrome's built-in speech service; microphone is only needed when you use it), photos shown right inside the card body with the position of each pick stored with the card, a full-panel picture of the send while it is on its way, quick phrase chips, an auto-suggested card title, reassuring "sent" screen with the card link, "my recent requests" status in plain words, auto-save of picks and typed text if the panel closes, optional screen recording (compact WebM, max 60 s / 4 MB; typed values are not recorded unless you opt in), right-click menu and Ctrl/Cmd+Shift+Y shortcut to start immediately, and environment info (browser, OS, screen size, language) attached to every report.
 
-**Where it goes**: reports are sent only to the LangBoard server the user connected — the publisher's default (https://api-langboard.yamon.io) or an organization's self-hosted server. Tweezer transmits nothing anywhere else. The sign-in token and the unsent draft stay in the browser's session storage and clear when Chrome closes.
+**Where it goes**: reports are sent only to the LangBoard server the user connected — the publisher's default (https://api-langboard.yamon.io) or an organization's self-hosted server. Tweezer transmits nothing anywhere else. The sign-in stays on this device until the user logs out; the unsent draft stays in the browser's session storage and clears when Chrome closes.
 
 **Self-hosting**: distribute this setup link to your users; they press it and confirm the server address, no typing needed. Parameters: `server` (LangBoard API HTTPS origin, required), `ui` (web-UI origin used for card links, optional), `help` (help phone number shown in the panel, optional); https only.
 
@@ -104,7 +107,7 @@ Highlights: voice dictation (Chrome's built-in speech service; microphone is onl
 
 **identity** — chrome.identity.getRedirectURL and launchWebAuthFlow run the OAuth sign-in to the user's LangBoard server, so the user never types a password into Tweezer.
 
-**storage** — chrome.storage.local keeps the connected server address, saved servers, accessibility preferences, an optional site-to-board suggestion, and recent card links. chrome.storage.session keeps the OAuth access token and the unsent draft so work survives an accidental panel close; it is cleared when Chrome closes.
+**storage** — chrome.storage.local keeps the connected server address, saved servers, accessibility preferences, an optional site-to-board suggestion, recent card links, and the LangBoard sign-in (access token, refresh token, client id) so the user stays signed in on this device across Chrome restarts; it is not synced to a Chrome account and is removed on 로그아웃. chrome.storage.session keeps the unsent draft so work survives an accidental panel close; it is cleared when Chrome closes.
 
 **contextMenus** — Adds the right-click menu entry "Tweezer로 문의하기" so users can start a report on the current page with one action instead of finding the toolbar icon.
 
@@ -120,7 +123,7 @@ Check exactly these data types:
 | --- | --- |
 | Website content | Picked-element screenshots, page address and title, CSS selector, element text preview, and the optional full-page overview and screen recording are the report itself. |
 | User activity | The optional recording's interaction log (clicks; field names and text lengths only — typed values only after an explicit opt-in, sensitive fields always redacted). |
-| Authentication information | The OAuth access token for the user's LangBoard sign-in, kept in session storage and sent only to the connected server. |
+| Authentication information | The OAuth access and refresh tokens for the user's LangBoard sign-in, kept in the extension's local storage on the device (not synced) and sent only to the connected server; revoked on 로그아웃. |
 
 Do not check health, financial, personal communications, or any other category.
 
@@ -155,6 +158,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.4.2.
+- Icons/logo: reuse the existing store item assets; no change required for 0.5.0.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside.

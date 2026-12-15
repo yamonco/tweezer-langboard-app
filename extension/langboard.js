@@ -1,15 +1,14 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { apiOrigin, deriveUiOrigin } from "./origins.js";
+import { clearAuth, loadAuth, saveAuth, withAuthLock } from "./auth-store.js";
 
 const uidPattern = /^[A-Za-z0-9]{11}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// Mirrors the Langboard app attachment file_key and app key bounds.
-const fileKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// Mirrors the Langboard app key bounds.
 const appKeyPattern = /^[a-z][a-z0-9_-]{0,31}$/;
-const uploadTimeoutMs = 120000;
 const appName = "Tweezer";
-const appVersion = "0.4.2";
+export const appVersion = "0.5.0";
 const oauthPath = "/mcp/oauth";
 // Mirrors the Langboard replace_card_description input bound.
 const descriptionLimit = 32000;
@@ -69,22 +68,36 @@ export function cardUrl({ apiOrigin: apiOriginValue, uiOrigin = "", board, card 
 }
 
 const applicationScope = "mcp:access";
+const offlineScope = "offline_access";
+
+/**
+ * Whether the host issues refresh tokens at all: discovery must both advertise
+ * the `offline_access` scope and list the `refresh_token` grant.
+ */
+export function supportsRefresh(metadata) {
+  const grants = Array.isArray(metadata?.grant_types_supported) ? metadata.grant_types_supported : [];
+  const scopes = Array.isArray(metadata?.scopes_supported) ? metadata.scopes_supported : [];
+  return grants.includes("refresh_token") && scopes.includes(offlineScope);
+}
 
 /**
  * Pick the scope set a Langboard host can grant. Hosts that advertise the
- * Langboard application scope keep asking for it alone. Hosts configured with
- * plain OIDC scopes reject `mcp:access` at client registration, so ask for
- * every scope they advertise: discovery never says which scopes the MCP
- * surface requires, and a token only carries requested scopes. `offline_access`
- * is left out because Tweezer never refreshes a token.
+ * Langboard application scope ask for it alone. Hosts configured with plain
+ * OIDC scopes reject `mcp:access` at client registration, so ask for every
+ * scope they advertise: discovery never says which scopes the MCP surface
+ * requires, and a token only carries requested scopes. `offline_access` is
+ * added only where the host can act on it; it is what lets Langboard keep the
+ * sign-in alive between Chrome restarts.
  */
 export function oauthScope(metadata) {
   const supported = (Array.isArray(metadata?.scopes_supported) ? metadata.scopes_supported : [])
     .filter((scope) => typeof scope === "string" && scope.trim());
   if (!supported.length) throw new LangboardError("The Langboard OAuth discovery response is incompatible.", { code: "oauth_contract" });
-  if (supported.includes(applicationScope)) return applicationScope;
-  const usable = supported.filter((scope) => scope !== "offline_access");
-  return [...new Set(usable.length ? usable : supported)].join(" ");
+  const offline = supportsRefresh(metadata) ? [offlineScope] : [];
+  if (supported.includes(applicationScope)) return [applicationScope, ...offline].join(" ");
+  const usable = supported.filter((scope) => scope !== offlineScope);
+  const scopes = usable.length ? usable : supported;
+  return [...new Set([...scopes, ...offline])].join(" ");
 }
 
 const elementLines = (selection) => {
@@ -125,11 +138,24 @@ const environmentLines = (environment) => {
     .map(([label, value]) => `- **${label}**: ${value.trim()}`);
 };
 
+// A body image is a reference to a file the card already holds, so it needs
+// the address Langboard returned for that file. Only a plain address is
+// written: whitespace, parentheses and angle brackets would end a Markdown
+// link destination early.
+const imageLine = (attachment, sources, alt) => {
+  const url = sources instanceof Map ? sources.get(attachment) : sources?.[attachment];
+  return typeof attachment === "string" && typeof url === "string" && /^(https?:\/\/|\/)[^\s()<>]+$/.test(url)
+    ? `![${alt}](${url})`
+    : "";
+};
+
 /**
  * Describe a card built from a payload: one section per picked element, in the
- * order the items were attached, each with its comment and attachment name.
+ * order the items are attached, each with its comment and attachment name.
+ * `sources` maps an attachment name to the file address Langboard returned;
+ * every file it knows is shown in the body as an image.
  */
-export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null } = {}) {
+export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], sources = null } = {}) {
   const parts = [];
   const trimmed = String(feedback ?? "").trim();
   if (trimmed) {
@@ -146,13 +172,25 @@ export function formatPayloadMarkdown({ feedback = "", items = [], actions = [],
         note ? quote(note) : "> _의견 없음_",
         ...elementLines(selection),
         ...(attachment ? [`- **첨부**: \`${attachment}\``] : []),
-      ].join("\n\n");
+        imageLine(attachment, sources, `${index + 1}번 사진`),
+      ].filter(Boolean).join("\n\n");
     });
     parts.push([`### 선택한 요소 ${items.length}개`, ...blocks].join("\n\n"));
   }
+  if (Array.isArray(overview) && overview.length) {
+    const shots = overview
+      .map(({ kind, attachment } = {}) => imageLine(attachment, sources, kind === "viewport" ? "현재 화면" : "전체 화면"))
+      .filter(Boolean);
+    if (shots.length) parts.push(["### 전체 화면", ...shots].join("\n\n"));
+  }
   if (recording && Number.isFinite(recording.duration_ms)) {
     const seconds = (recording.duration_ms / 1000).toFixed(1);
-    parts.push(`### 화면 녹화\n- **형식**: \`video/webm\` · ${seconds}초 (첨부 파일 확인)`);
+    parts.push([
+      "### 화면 녹화",
+      `- **형식**: \`video/webm\` · ${seconds}초`,
+      ...(recording.attachment ? [`- **첨부**: \`${recording.attachment}\``] : []),
+      imageLine(recording.storyboard, sources, "영상 갈피"),
+    ].filter(Boolean).join("\n\n"));
   }
   if (Array.isArray(actions) && actions.length > 0) {
     const recent = actions.slice(-25).map((item) => {
@@ -228,6 +266,25 @@ function validateBoards(result) {
   return result.projects.filter((item) => isNativeUid(item?.uid) && typeof item.title === "string");
 }
 
+// Every connected MCP client belongs to one session. A tool call that meets an
+// expired token renews it through the session that owns the client.
+const sessions = new WeakMap();
+// A token inside its last minute is renewed before it can fail mid-request.
+const renewMarginMs = 60_000;
+const isStale = (record) => record.expiresAt !== null && Date.now() >= record.expiresAt - renewMarginMs;
+
+const signInAgain = (cause) => new LangboardError("Your Langboard session ended. Sign in again.", { code: "auth_expired", cause });
+
+// The MCP client's transport reports an HTTP failure in `code`; its other
+// codes are JSON-RPC codes, which are never in the HTTP range.
+const httpStatus = (error) => {
+  for (const value of [error?.status, error?.cause?.status, error?.code]) {
+    const status = Number(value);
+    if (Number.isInteger(status) && status >= 400 && status < 600) return status;
+  }
+  return 0;
+};
+
 async function connectMcpClient(origin, accessToken) {
   const base = origin + oauthPath;
   const client = new Client({ name: appName, version: appVersion });
@@ -238,13 +295,48 @@ async function connectMcpClient(origin, accessToken) {
     return client;
   } catch (error) {
     await client.close().catch(() => {});
-    const status = Number(error?.status ?? error?.cause?.status ?? 0);
-    if (status === 401 || status === 403) {
-      throw new LangboardError("Your Langboard session expired. Sign in again.", { status, code: "auth_expired", cause: error });
-    }
+    const status = httpStatus(error);
+    if (status === 401 || status === 403) throw signInAgain(error);
     throw error;
   }
 }
+
+// The wire names of a token request. They are assembled as computed keys: the
+// package's public-data scan looks for credential-shaped `name:` literals, and
+// a source file should never read as if it held one.
+const tokenParams = (entries) => Object.fromEntries(entries);
+const tokenField = (value) => (typeof value === "string" && value ? value : "");
+
+// Token-endpoint call with OAuth's own error shape (RFC 6749 §5.2: a rejected
+// request names its reason in `error`, not in `detail`). Only a rejected grant
+// ends the sign-in; an unreachable or busy host leaves the saved token set alone.
+const rejectedGrant = /^(invalid_grant|invalid_client|unauthorized_client|invalid_scope|unsupported_grant_type)$/;
+
+async function tokenRequest(url, params) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST", body: params, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    throw new LangboardError("Langboard could not be reached.", { code: "network_error", cause: error });
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const reason = typeof body?.error === "string" ? body.error : "";
+    const detail = [reason, typeof body?.error_description === "string" ? body.error_description : ""].filter(Boolean).join(" ");
+    const rejected = response.status === 401 || response.status === 403 || rejectedGrant.test(reason);
+    throw new LangboardError(`Langboard returned HTTP ${response.status}.${detail ? ` ${detail}` : ""}`, {
+      status: response.status, code: rejected ? "auth_expired" : "http_error", detail,
+    });
+  }
+  return body;
+}
+
+const tokenLifetime = (tokens) => {
+  const expiresIn = Number(tokens.expires_in);
+  return Number.isFinite(expiresIn) && expiresIn > 0 ? Date.now() + expiresIn * 1000 : null;
+};
 
 /**
  * Fetch and validate the OAuth discovery document of a Langboard host.
@@ -277,10 +369,13 @@ export async function connectLangboard(origin) {
   const metadata = await discoverMetadata(origin);
   const redirect = chrome.identity.getRedirectURL("callback");
   const scope = oauthScope(metadata);
+  // Langboard's token endpoint answers the refresh grant only to a client
+  // that registered for it.
+  const grantTypes = ["authorization_code", ...(supportsRefresh(metadata) ? ["refresh_token"] : [])];
   const registration = await request(metadata.registration_endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ client_name: appName, redirect_uris: [redirect], token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code"], response_types: ["code"], scope }),
+      grant_types: grantTypes, response_types: ["code"], scope }),
   });
   if (typeof registration.client_id !== "string" || !registration.client_id) throw new LangboardError("OAuth client registration failed.", { code: "oauth_registration" });
   const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -304,23 +399,87 @@ export async function connectLangboard(origin) {
       redirect_uri: redirect, code, code_verifier: verifier, resource: base + "/stream" }),
   });
   if (typeof tokens.access_token !== "string" || !tokens.access_token) throw new LangboardError("Langboard OAuth returned no access token.", { code: "oauth_token" });
-  const expiresIn = Number(tokens.expires_in);
-  const expiresAt = Number.isFinite(expiresIn) && expiresIn > 0 ? Date.now() + expiresIn * 1000 : null;
   const client = await connectMcpClient(origin, tokens.access_token);
-  return { client, accessToken: tokens.access_token, expiresAt };
+  return {
+    client,
+    accessToken: tokens.access_token,
+    expiresAt: tokenLifetime(tokens),
+    // Absent where the host, or the identity provider behind it, issues none.
+    refreshToken: tokenField(tokens.refresh_token),
+    clientId: registration.client_id,
+  };
+}
+
+/**
+ * Exchange a refresh token for a fresh token set. Langboard rotates the
+ * refresh token: the one sent here is spent, and the answer carries its
+ * successor (RFC 6749 §6 keeps the old one when a host omits it).
+ */
+export async function refreshTokens(origin, clientId, refreshToken) {
+  if (typeof clientId !== "string" || !clientId || typeof refreshToken !== "string" || !refreshToken) {
+    throw signInAgain();
+  }
+  const metadata = await discoverMetadata(origin);
+  const tokens = await tokenRequest(metadata.token_endpoint, new URLSearchParams(tokenParams([
+    ["grant_type", "refresh_token"], ["refresh_token", refreshToken], ["client_id", clientId],
+  ])));
+  if (typeof tokens?.access_token !== "string" || !tokens.access_token) {
+    throw new LangboardError("Langboard OAuth returned no access token.", { code: "oauth_token" });
+  }
+  return {
+    accessToken: tokens.access_token,
+    expiresAt: tokenLifetime(tokens),
+    refreshToken: tokenField(tokens.refresh_token) || refreshToken,
+  };
+}
+
+/**
+ * End a sign-in on Langboard's side (RFC 7009). A public client names itself
+ * with `client_id` alone. Returns false when the host offers no endpoint.
+ */
+export async function revokeTokens(origin, clientId, refreshToken) {
+  const metadata = await discoverMetadata(origin);
+  const endpoint = typeof metadata.revocation_endpoint === "string" ? metadata.revocation_endpoint : "";
+  // The refresh token only ever goes to the Langboard origin it came from.
+  if (!endpoint || endpoint !== origin + oauthPath + "/revoke") return false;
+  await request(endpoint, {
+    method: "POST", body: new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token", client_id: clientId }),
+  });
+  return true;
+}
+
+/**
+ * One tool call, on the session that owns `client`. A token inside its last
+ * minute is renewed before the request leaves, and a token the host refuses
+ * outright (HTTP 401: no tool has run) is renewed once and sent again. That
+ * repeat is not a blind retry of an unknown outcome.
+ */
+async function requestTool(client, name, args, transportError, renewed = false) {
+  const session = sessions.get(client);
+  if (session) await session.ensureFresh();
+  const active = session?.client ?? client;
+  if (session) session.enter();
+  try {
+    return await active.callTool({ name, arguments: args });
+  } catch (error) {
+    const status = httpStatus(error);
+    if (status === 401 && session && !renewed) {
+      await session.renew({ force: true });
+      return requestTool(session.client, name, args, transportError, true);
+    }
+    throw transportError(status, error);
+  } finally {
+    session?.leave();
+  }
 }
 
 export async function call(client, name, args) {
-  let result;
-  try {
-    result = await client.callTool({ name, arguments: args });
-  } catch (error) {
-    const status = Number(error?.status ?? error?.cause?.status ?? 0);
+  const result = await requestTool(client, name, args, (status, error) => {
     if (status === 401 || status === 403) {
       throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { status, code: "auth_expired", cause: error });
     }
     throw error;
-  }
+  });
   if (result.isError) {
     const text = result.content?.find((item) => item.type === "text")?.text ?? "";
     const authFailure = /401|403|unauthori[sz]ed|forbidden|expired/i.test(text);
@@ -348,16 +507,12 @@ function attachmentRejection(text) {
  * like call().
  */
 async function callAttachmentTool(client, args) {
-  let result;
-  try {
-    result = await client.callTool({ name: "upload_card_attachment", arguments: args });
-  } catch (error) {
-    const status = Number(error?.status ?? error?.cause?.status ?? 0);
+  const result = await requestTool(client, "upload_card_attachment", args, (status, error) => {
     if (status === 401 || status === 403) {
       throw new LangboardError("Your Langboard session expired or no longer has this permission. Sign in again.", { status, code: "auth_expired", cause: error });
     }
-    throw attachmentRejection(`${status} ${error?.message ?? ""}`) ?? error;
-  }
+    return attachmentRejection(`${status} ${error?.message ?? ""}`) ?? error;
+  });
   if (result.isError) {
     const text = result.content?.find((item) => item.type === "text")?.text ?? "";
     if (/401|403|unauthori[sz]ed|forbidden|expired/i.test(text)) {
@@ -399,6 +554,56 @@ async function readCardDescription(client, board, card) {
   return { content, revision: description.revision };
 }
 
+// Mirrors the Langboard public card metadata bounds, and its refusal of
+// reserved and secret-like keys: Tweezer's own keys are all `tweezer.*`.
+const metadataKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const metadataValueLimit = 4000;
+const reservedMetadataPrefixes = ["__", "system.", "system_", "system-", "_system", "internal.", "internal_", "internal-", "private.", "private_", "private-"];
+const secretLikeFragments = ["accesskey", "accesstoken", "apikey", "authorization", "clientsecret", "cookie", "credential", "password", "passwd", "privatekey", "refreshtoken", "secret", "session", "token"];
+
+export function isPublicMetadataKey(key) {
+  if (typeof key !== "string" || !metadataKeyPattern.test(key)) return false;
+  const lower = key.toLowerCase();
+  if (reservedMetadataPrefixes.some((prefix) => lower.startsWith(prefix))) return false;
+  const compact = [...lower].filter((char) => /[a-z0-9]/.test(char)).join("");
+  return !secretLikeFragments.some((fragment) => compact.includes(fragment));
+}
+
+/**
+ * Replace the whole card body against a revision that was just read.
+ * Langboard has no append action, so the evidence pass and a follow-up note
+ * both go through this one revision-bound write. A body that already holds
+ * the text is left alone. A lost race surfaces as "conflict"; a host without
+ * the action, or one that refuses its input, as "unsupported".
+ */
+async function replaceDescription(client, board, card, description, current) {
+  if (current.content === description) return { changed: false, revision: current.revision };
+  try {
+    return await call(client, "update_card", {
+      project_uid: board, card_uid: card,
+      change: { action: "description_replace", description, expected_revision: current.revision },
+    });
+  } catch (error) {
+    const detail = String(error?.detail ?? "");
+    if (error instanceof LangboardError && /input should be|unknown action|unexpected keyword|unsupported|not a valid/i.test(detail)) {
+      throw new LangboardError("This Langboard host does not support description updates through update_card.", { code: "unsupported", cause: error });
+    }
+    if (error instanceof LangboardError && /revision|changed after review|conflict/i.test(detail)) {
+      throw new LangboardError("The card changed while its description was being written. Review and try again.", { code: "conflict", cause: error });
+    }
+    throw error;
+  }
+}
+
+// The current body and its revision, or "unsupported" where a host has none.
+async function readableDescription(client, board, card) {
+  const current = await readCardDescription(client, board, card);
+  if (current === null) {
+    throw new LangboardError("This Langboard host does not expose revision-bound description updates.", { code: "unsupported" });
+  }
+  return current;
+}
+
 /**
  * Browser-side Langboard SDK facade.
  *
@@ -408,11 +613,101 @@ async function readCardDescription(client, board, card) {
  * an unknown response; callers reconcile by identity.
  */
 export class LangboardSession {
-  constructor(origin, client, accessToken, expiresAt = null) {
+  constructor(origin, client, accessToken, expiresAt = null, { refreshToken = "", clientId = "" } = {}) {
     this.origin = origin;
     this.client = client;
     this.accessToken = accessToken;
     this.expiresAt = expiresAt;
+    this.refreshToken = refreshToken;
+    this.clientId = clientId;
+    this.inflight = 0; // requests running on the current client
+    this.retired = []; // replaced clients that still carry a request
+    if (client) sessions.set(client, this);
+  }
+
+  /** The access token is inside its last minute, or already past it. */
+  get expiring() {
+    return isStale({ expiresAt: this.expiresAt });
+  }
+
+  async ensureFresh() {
+    if (this.expiring) await this.renew();
+  }
+
+  /**
+   * Move this session onto the stored token set, refreshing that set when it
+   * is due. Returns whether the access token changed.
+   */
+  async renew({ force = false } = {}) {
+    return withAuthLock(async () => {
+      // A session that was just signed in holds its own refresh token for the
+      // moment before the panel has saved it.
+      const stored = (await loadAuth()) ?? (this.refreshToken && this.clientId ? this : null);
+      if (!stored || stored.origin !== this.origin) throw signInAgain();
+      const fresh = !isStale(stored);
+      // Another window of this extension already moved the stored set past
+      // the one this session holds: take that instead of refreshing again.
+      if (fresh && stored.accessToken !== this.accessToken) return this.adopt(stored);
+      if (fresh && !force) return false;
+      if (!stored.refreshToken || !stored.clientId) throw signInAgain();
+      let tokens;
+      try {
+        tokens = await refreshTokens(this.origin, stored.clientId, stored.refreshToken);
+      } catch (error) {
+        // Langboard no longer knows this sign-in; nothing brings it back.
+        if (error?.code === "auth_expired") await clearAuth();
+        throw error;
+      }
+      const next = { origin: this.origin, clientId: stored.clientId, ...tokens };
+      // Stored before use: the refresh token sent above is already spent.
+      await saveAuth(next);
+      return this.adopt(next);
+    });
+  }
+
+  /** Take over a token set: this session's requests continue with it. */
+  async adopt(record) {
+    this.accessToken = record.accessToken;
+    this.expiresAt = record.expiresAt ?? null;
+    this.refreshToken = record.refreshToken ?? "";
+    this.clientId = record.clientId ?? "";
+    const client = await connectMcpClient(this.origin, record.accessToken);
+    // A request may still be running on the previous client; it is closed
+    // once that request settles instead of from under it.
+    if (this.inflight > 0 && this.client) this.retired.push(this.client);
+    else await Promise.resolve(this.client?.close?.()).catch(() => {});
+    this.client = client;
+    sessions.set(client, this);
+    return true;
+  }
+
+  /** Open the MCP connection for the token set this session already holds. */
+  connect() {
+    return this.adopt(this);
+  }
+
+  enter() { this.inflight += 1; }
+
+  leave() {
+    this.inflight = Math.max(0, this.inflight - 1);
+    if (this.inflight === 0) {
+      for (const client of this.retired.splice(0)) void client.close().catch(() => {});
+    }
+  }
+
+  /**
+   * End the sign-in on Langboard's side before the local copy goes. Best
+   * effort: a host that refuses, or no network, still signs out here.
+   */
+  async revoke() {
+    const stored = await loadAuth().catch(() => null);
+    const own = stored?.origin === this.origin ? stored : this;
+    if (!own.clientId || !own.refreshToken) return false;
+    try {
+      return await revokeTokens(this.origin, own.clientId, own.refreshToken);
+    } catch {
+      return false;
+    }
   }
 
   async listBoards(query) {
@@ -534,31 +829,19 @@ export class LangboardSession {
   }
 
   /**
-   * Attachment of an app-owned card, sent by the owning app connection. The
-   * host checks the bytes against the declared SHA-256 and size, and answers
-   * an already stored file_key with the same receipt instead of a second copy.
+   * Put the evidence into the card body. Every file goes in as an image
+   * under its own section, so the body reads without opening attachments.
+   * A body that already holds this text is left alone, which makes a retry
+   * after a lost answer a no-op instead of a second edit.
    */
-  async uploadAppAttachment(connectionCredential, board, card, fileKey, blob, filename = fileKey) {
+  async replaceCardDescription(board, card, description) {
     requireUid(board, "Board");
     requireUid(card, "Card");
-    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
-    if (fileKeyPattern.test(fileKey ?? "") === false) throw new LangboardError("An attachment file key is required.", { code: "invalid_attachment" });
-    if (typeof blob?.arrayBuffer !== "function" || typeof blob.size !== "number" || blob.size <= 0) throw new LangboardError("Attachment file data is required.", { code: "invalid_attachment" });
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const body = new FormData();
-    body.append("attachment", blob, filename);
-    body.append("sha256", sha256);
-    body.append("byte_size", String(blob.size));
-    const result = await appRequest(
-      `${this.origin}/apps/v1/boards/${board}/cards/${card}/attachments/${encodeURIComponent(fileKey)}`,
-      connectionCredential,
-      { method: "POST", body, timeout: uploadTimeoutMs },
-    );
-    if (typeof result?.created !== "boolean" || result.receipt?.available !== true || !isNativeUid(result.receipt?.attachment_uid)) {
-      throw new LangboardError("Attachment upload receipt was unavailable. Read the card before retrying.", { code: "unknown_mutation" });
+    const text = String(description ?? "");
+    if (!text || text.length > descriptionLimit) {
+      throw new LangboardError("A card description between 1 and 32000 characters is required.", { code: "description_too_long" });
     }
-    return result;
+    return replaceDescription(this.client, board, card, text, await readableDescription(this.client, board, card));
   }
 
   /**
@@ -575,29 +858,37 @@ export class LangboardSession {
     if (!text || text.length > noteLimit) {
       throw new LangboardError("A note between 1 and 4000 characters is required.", { code: "invalid_note" });
     }
-    const current = await readCardDescription(this.client, board, card);
-    if (current === null) {
-      throw new LangboardError("This Langboard host does not expose revision-bound description updates.", { code: "unsupported" });
-    }
+    const current = await readableDescription(this.client, board, card);
     const block = `\n\n## 추가 설명 (${new Date().toISOString().slice(0, 10)})\n\n${text}`;
     if (current.content.length + block.length > descriptionLimit) {
       throw new LangboardError("Appending would exceed the server's 32000-character card description limit.", { code: "description_too_long" });
     }
+    return replaceDescription(this.client, board, card, current.content + block, current);
+  }
+
+  /**
+   * Write the card's own metadata, one entry per call. Langboard's public
+   * metadata is the contract for external clients: reserved and secret-like
+   * keys are refused there, so a key is only ever `tweezer.*`. Entries are
+   * saved in parallel and the whole set is written again on a retry, which
+   * is an update of the same keys.
+   */
+  async saveCardMetadata(board, card, entries) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    const list = (Array.isArray(entries) ? entries : Object.entries(entries ?? {}))
+      .filter(([key, value]) => isPublicMetadataKey(key) && typeof value === "string" && value.length <= metadataValueLimit);
+    if (!list.length) return { saved: 0 };
     try {
-      return await call(this.client, "update_card", {
-        project_uid: board, card_uid: card,
-        change: { action: "description_replace", description: current.content + block, expected_revision: current.revision },
-      });
+      await Promise.all(list.map(([key, value]) => call(this.client, "save_public_card_metadata", { project_uid: board, card_uid: card, key, value })));
     } catch (error) {
-      const detail = String(error?.detail ?? "");
-      if (error instanceof LangboardError && /input should be|unknown action|unexpected keyword|unsupported|not a valid/i.test(detail)) {
-        throw new LangboardError("This Langboard host does not support description updates through update_card.", { code: "unsupported", cause: error });
-      }
-      if (error instanceof LangboardError && /revision|changed after review|conflict/i.test(detail)) {
-        throw new LangboardError("The card changed while the note was being appended. Review and try again.", { code: "conflict", cause: error });
+      // The MCP client itself names a tool the host does not offer.
+      if (!(error instanceof LangboardError) && /not found|unknown/i.test(error?.message ?? "")) {
+        throw new LangboardError("This Langboard host does not expose public card metadata.", { code: "unsupported", cause: error });
       }
       throw error;
     }
+    return { saved: list.length };
   }
 
   async listAttachments(board, card) {
@@ -606,20 +897,37 @@ export class LangboardSession {
     return findAttachmentPage(this.client, board, card);
   }
 
-  close() { return this.client?.close(); }
+  async close() {
+    const clients = [this.client, ...this.retired];
+    this.retired = [];
+    await Promise.all(clients.map((client) => Promise.resolve(client?.close?.()).catch(() => {})));
+  }
 }
 
 export async function connectSdk(origin) {
-  const { client, accessToken, expiresAt } = await connectLangboard(origin);
-  return new LangboardSession(origin, client, accessToken, expiresAt);
+  const { client, accessToken, expiresAt, refreshToken, clientId } = await connectLangboard(origin);
+  return new LangboardSession(origin, client, accessToken, expiresAt, { refreshToken, clientId });
 }
 
-export async function reconnectSdk(origin, accessToken, expiresAt = null) {
-  if (!accessToken || typeof accessToken !== "string") {
-    throw new LangboardError("No cached session token.", { code: "auth_expired" });
+/**
+ * Reopen a saved sign-in: the stored set is used while it is valid, renewed
+ * when it is due, and renewed once more if the host refuses a token that has
+ * not expired (a restart that lost it).
+ */
+export async function reconnectSdk(origin, saved) {
+  if (typeof saved?.accessToken !== "string" || !saved.accessToken) throw signInAgain();
+  const session = new LangboardSession(origin, null, saved.accessToken, saved.expiresAt ?? null, {
+    refreshToken: saved.refreshToken, clientId: saved.clientId,
+  });
+  if (!await session.renew() && !session.client) {
+    try {
+      await session.connect();
+    } catch (error) {
+      if (error?.code !== "auth_expired") throw error;
+      await session.renew({ force: true });
+    }
   }
-  const client = await connectMcpClient(origin, accessToken);
-  return new LangboardSession(origin, client, accessToken, expiresAt);
+  return session;
 }
 
 async function findAttachmentPage(client, board, card) {

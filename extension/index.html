@@ -16,7 +16,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h1 class="text-base font-semibold tracking-tight">Tweezer</h1>
-              <span class="badge badge-xs badge-ghost">v0.4.2</span>
+              <span class="badge badge-xs badge-ghost">v0.5.0</span>
             </div>
             <p class="truncate text-xs text-base-content/65">고칠 곳을 골라 하나의 문의로 보내요</p>
           </div>
@@ -66,6 +66,7 @@
     </span>
     <span id="site-badge" class="truncate text-base-content/60"></span>
   </div>
+  <p id="signin-note" class="hint px-1" hidden>이 기기에는 로그인이 유지돼요. Chrome을 다시 켜도 로그인할 필요가 없어요.</p>
 
   <form id="feedback" class="contents" hidden>
     <div id="done" class="space-y-2 rounded-box border border-success/40 bg-success/10 p-4 text-center" hidden>
@@ -79,9 +80,9 @@
         <button id="done-followup" class="btn btn-ghost btn-sm flex-1" type="button">이어서 설명 보내기</button>
       </div>
       <div id="followup-box" class="space-y-1 text-left" hidden>
-        <div class="flex items-start gap-2">
-          <textarea id="followup-text" class="textarea min-h-16 w-full" maxlength="4000" placeholder="더 알려줄 설명을 적거나 말해 주세요."></textarea>
-          <button id="voice-followup" class="voice-btn shrink-0" type="button" aria-pressed="false" aria-label="말로 쓰기">
+        <div class="field field-area">
+          <textarea id="followup-text" class="field-text" maxlength="4000" rows="2" placeholder="더 알려줄 설명을 적거나 말해 주세요."></textarea>
+          <button id="voice-followup" class="voice-btn field-voice" type="button" aria-pressed="false" aria-label="말로 쓰기">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
           </button>
         </div>
@@ -134,9 +135,9 @@
       <h2 class="text-xs font-semibold text-base-content/80">이 문의에 남길 말</h2>
       <div class="space-y-1">
         <label for="title" class="label text-xs font-medium">문의 제목</label>
-        <div class="flex items-center gap-2">
-          <input id="title" class="input w-full" maxlength="200" placeholder="예: 로그인 버튼이 안 눌려요" required>
-          <button id="voice-title" class="voice-btn shrink-0" type="button" aria-pressed="false" aria-label="말로 쓰기">
+        <div class="field">
+          <input id="title" class="field-input" maxlength="200" placeholder="예: 로그인 버튼이 안 눌려요" autocomplete="off" required>
+          <button id="voice-title" class="voice-btn field-voice" type="button" aria-pressed="false" aria-label="말로 쓰기">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
           </button>
         </div>
@@ -145,9 +146,9 @@
       </div>
       <div class="space-y-1">
         <label for="details" class="label text-xs font-medium">바라는 점 (선택)</label>
-        <div class="flex items-start gap-2">
-          <textarea id="details" class="textarea min-h-20 w-full" maxlength="8000" placeholder="전체적으로 바꾸면 좋을 점을 적어 주세요. 골랐던 곳의 설명은 담은 항목에 따로 남아요."></textarea>
-          <button id="voice-details" class="voice-btn shrink-0" type="button" aria-pressed="false" aria-label="말로 쓰기">
+        <div class="field field-area">
+          <textarea id="details" class="field-text" maxlength="8000" rows="3" placeholder="전체적으로 바꾸면 좋을 점을 적어 주세요. 골랐던 곳의 설명은 담은 항목에 따로 남아요."></textarea>
+          <button id="voice-details" class="voice-btn field-voice" type="button" aria-pressed="false" aria-label="말로 쓰기">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
           </button>
         </div>
@@ -206,6 +207,23 @@
     </section>
   </form>
 </main>
+<div id="sending" class="sending" role="status" aria-live="polite" hidden>
+  <div class="sending-inner">
+    <div class="sending-scene" aria-hidden="true">
+      <svg class="sending-trail" viewBox="0 0 240 120" preserveAspectRatio="none"><path d="M12 106 C 64 18, 150 112, 228 22"></path></svg>
+      <div id="sending-shots" class="sending-shots"></div>
+      <svg class="sending-plane" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"></path></svg>
+    </div>
+    <p class="sending-title">보내는 중이에요</p>
+    <p id="sending-status" class="sending-status">잠시만 기다려 주세요.</p>
+    <div class="sending-track"><div id="sending-bar" class="sending-bar"></div></div>
+    <ol id="sending-steps" class="sending-steps">
+      <li data-step="create">문의 만들기</li>
+      <li data-step="upload">사진 올리기</li>
+      <li data-step="finish">카드에 담기</li>
+    </ol>
+  </div>
+</div>
 <div id="overlay-root"></div>
 <div id="editor" hidden></div>
 </body>

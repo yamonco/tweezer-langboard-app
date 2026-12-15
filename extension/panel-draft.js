@@ -1,8 +1,8 @@
-// Builds the frozen card draft (attachment files, markdown body with an
-// environment block) and the plain-language summary for the confirm sheet.
-// Pure assembly: the session calls stay in composer.js.
+// Builds the frozen card draft (attachment files, the evidence they belong to,
+// and a markdown body with an environment block) and the plain-language summary
+// for the confirm sheet. Pure assembly: the session calls stay in composer.js.
 import { describeBrowser, describeSend } from "./friendly.js";
-import { formatPayloadMarkdown } from "./langboard.js";
+import { appVersion, formatPayloadMarkdown } from "./langboard.js";
 
 // The page's viewport as it was when the last element was picked; the panel's
 // own size says nothing about the page the report is about.
@@ -35,6 +35,83 @@ const withRequestUuid = (file) => ({
   // One request id per file, frozen with the draft so retries replay the same upload.
   requestUuid: crypto.randomUUID(),
 });
+
+// The overview shots and the recording files are named after the request, so
+// each one is recognized by its name however the recorder ordered it.
+const overviewKind = (filename) => (filename.endsWith("-viewport.jpg") ? "viewport" : filename.endsWith("-full_page.jpg") ? "full_page" : null);
+const isRecordingVideo = (filename) => filename.endsWith("-interaction.webm");
+const isStoryboard = (filename) => filename.endsWith("-storyboard.jpg");
+
+/**
+ * The card body. Without `sources` it names every file; with the addresses
+ * Langboard returned for those files it shows each one as an image too.
+ */
+export const draftDescription = (draft, sources = null) => formatPayloadMarkdown({
+  feedback: draft.feedback,
+  items: draft.evidence,
+  actions: draft.actions,
+  recording: draft.recording,
+  environment: draft.environment,
+  overview: draft.overview,
+  sources,
+});
+
+// A rectangle in page pixels, as the picker measured it. Only the edges that
+// were measured are written: a viewport has a size and no position.
+const rectOf = (rect) => {
+  if (!rect || typeof rect !== "object") return null;
+  const out = {};
+  for (const edge of ["x", "y", "width", "height"]) {
+    if (Number.isFinite(rect[edge])) out[edge] = Math.round(rect[edge]);
+  }
+  return Object.keys(out).length ? out : null;
+};
+
+// Text that goes into a metadata value is cut, never dropped: a long selector
+// or comment still tells the reader where to look.
+const clip = (value, limit) => {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+};
+
+/**
+ * The card's own metadata, as [key, value] pairs. One `tweezer.pick.N` entry
+ * holds everything known about one pick: its CSS selector, position and size,
+ * the viewport it was seen in, the page, the text and the file that shows it.
+ * Keys stay under `tweezer.` and away from words Langboard reserves
+ * (token, secret, session, ...), which its public metadata refuses.
+ */
+export function cardMetadata(draft, { version = appVersion } = {}) {
+  const picks = Array.isArray(draft.evidence) ? draft.evidence : [];
+  const entries = [
+    ["tweezer.source", `tweezer-chrome/${version}`],
+    ["tweezer.request_id", draft.externalId],
+  ];
+  const first = picks[0]?.selection ?? {};
+  const pageUrl = clip(first.url || first.page, 1000);
+  const pageTitle = clip(first.page_title, 200);
+  if (pageUrl) entries.push(["tweezer.page_url", pageUrl]);
+  if (pageTitle) entries.push(["tweezer.page_title", pageTitle]);
+  if (draft.environment && Object.keys(draft.environment).length) entries.push(["tweezer.environment", JSON.stringify(draft.environment)]);
+  entries.push(["tweezer.picks", String(picks.length)]);
+  picks.forEach(({ selection = {}, comment = "", attachment = "" } = {}, index) => {
+    entries.push([`tweezer.pick.${index + 1}`, JSON.stringify({
+      kind: clip(selection.tag, 40) || null,
+      selector: clip(selection.selector, 600) || null,
+      rect: rectOf(selection.rect),
+      viewport_rect: rectOf(selection.viewport_rect),
+      viewport: rectOf(selection.viewport),
+      page_url: clip(selection.url || selection.page, 1000) || null,
+      page_title: clip(selection.page_title, 200) || null,
+      text: clip(selection.text, 200) || null,
+      comment: clip(comment, 500) || null,
+      attachment: attachment || null,
+    })]);
+  });
+  if (draft.overview?.length) entries.push(["tweezer.overview", JSON.stringify(draft.overview)]);
+  if (draft.recording) entries.push(["tweezer.recording", JSON.stringify(draft.recording)]);
+  return entries;
+}
 
 export async function buildDraft({
   items,
@@ -71,7 +148,16 @@ export async function buildDraft({
     }
   }
   for (const file of await recordingFiles(externalId)) files.push(withRequestUuid(file));
-  return {
+  // What the card says about each file, kept without the image bytes so the
+  // body and the metadata can be written again after the files are stored.
+  const evidence = items.map((item, index) => ({ selection: item.selection, comment: item.comment, attachment: files[index].filename }));
+  const overview = files.flatMap((file) => {
+    const kind = overviewKind(file.filename);
+    return kind ? [{ kind, attachment: file.filename }] : [];
+  });
+  const recordingFile = files.find((file) => isRecordingVideo(file.filename));
+  const storyboard = files.find((file) => isStoryboard(file.filename));
+  const draft = {
     mode: appMode ? "app" : "direct",
     board,
     title,
@@ -81,14 +167,22 @@ export async function buildDraft({
     resourceUid: appMode ? resourceUid : null,
     card: null,
     files,
-    description: formatPayloadMarkdown({
-      feedback: details,
-      items: items.map((item, index) => ({ selection: item.selection, comment: item.comment, attachment: files[index].filename })),
-      actions,
-      recording: recording ? { duration_ms: recording.duration_ms, bytes: recording.bytes } : null,
-      environment: describeEnvironment(items),
-    }),
+    feedback: details,
+    evidence,
+    overview,
+    recording: recording
+      ? {
+        duration_ms: recording.duration_ms,
+        bytes: recording.bytes,
+        attachment: recordingFile?.filename ?? null,
+        storyboard: storyboard?.filename ?? null,
+      }
+      : null,
+    actions,
+    environment: describeEnvironment(items),
   };
+  draft.description = draftDescription(draft);
+  return draft;
 }
 
 // Plain sentences the confirm sheet shows before anything leaves the panel.

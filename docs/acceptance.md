@@ -37,4 +37,8 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - A follow-up note appends a dated entry to the last card when the host supports description updates, and reports the feature as unavailable when it does not.
 - The optional screen recording is a compact WebM (≤60 s, ≤4 MB) with a storyboard JPEG; the interaction log contains field names and lengths only unless the typed-values opt-in is on, and sensitive fields are always redacted.
 - Draft auto-save restores picks and typed text after the panel closes; session storage clears when Chrome closes.
+- The sign-in is kept: after Chrome is quit and started again the panel reconnects without a login prompt; an access token the host has lost is renewed once and the call goes through; two panel windows never spend one refresh token twice; 로그아웃 revokes the sign-in on the server and clears the device copy.
+- The card body shows every file as an image (each pick's crop, both overview shots, the recording storyboard) at the file address the upload returned, and the card's own metadata holds `tweezer.pick.N` with the selector, position and size of each pick.
+- While sending, the panel shows only the sending picture with the real progress of its three steps; right after sending only the result card is on screen until "새 문의하기".
+- A failed finishing write leaves the result card with "다시 넣기", and the retry sends no file again and edits nothing that is already on the card.
 - A self-hosted setup link (`chrome-extension://…/setup.html#server=…&ui=…&help=…`) opens the setup page, passes the 서버 확인 discovery check for a valid https server, and rejects non-https or non-Langboard addresses.

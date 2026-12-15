@@ -4,13 +4,21 @@ Tweezer has no application server. The browser extension uses two explicit Langb
 
 ## Human native session
 
-`connectSdk(origin)` performs OAuth authorization-code PKCE through the Langboard native `/mcp/oauth` transport. The SDK validates discovery, dynamic public-client registration, redirect origin, callback state, issuer and access-token presence. The scope set follows the host's advertised `scopes_supported`: `mcp:access` alone where it is advertised, otherwise every advertised scope except `offline_access`. The resulting native session provides:
+`connectSdk(origin)` performs OAuth authorization-code PKCE through the Langboard native `/mcp/oauth` transport. The SDK validates discovery, dynamic public-client registration, redirect origin, callback state, issuer and access-token presence. The scope set follows the host's advertised `scopes_supported`: `mcp:access` alone where it is advertised, otherwise every advertised scope. `offline_access` is added, and the client registers for the `refresh_token` grant, only where discovery advertises both the scope and the grant. The resulting native session provides:
 
 - `listBoards(query)` through `get_projects`
-- native card attachment upload through `upload_card_attachment`, which requires a caller-generated `request_uid`
+- native card attachment upload through `upload_card_attachment`, which requires a caller-generated `request_uid` and answers with the stored file's address
 - bounded attachment readback through `get_card_bundle`
+- `replaceCardDescription(board, card, text)` and `appendCardNote(board, card, note)` through revision-bound `update_card`
+- `saveCardMetadata(board, card, entries)` through `save_public_card_metadata`
 
 Native session mutations are never retried after an unknown response.
+
+### Sign-in that outlives Chrome
+
+The token set (access token, its expiry, the refresh token and the dynamically registered client id) is kept in `chrome.storage.local`, which Chrome preserves across browser restarts and extension reloads and empties on uninstall. It is kept out of `chrome.storage.sync` on purpose: Langboard rotates the refresh token on every use, so one set copied to a second device would be spent there and end the sign-in on both.
+
+A tool call renews the access token when it is inside its last minute, and renews it once more when the host refuses a token that has not expired (HTTP 401: no tool has run, so the repeat is not a retry of an unknown outcome). Every renewal runs under a Web Lock shared by all contexts of the extension origin and starts by re-reading the stored set, so two panel windows never spend one refresh token twice: the second window takes the set the first one renewed. The new set is stored before the new access token is first used, because the refresh token sent in the exchange is already spent. A rejected grant (`invalid_grant`, `invalid_client`, `unauthorized_client`, `invalid_scope`) ends the sign-in and clears the stored set; an unreachable or busy host leaves it for the next attempt. Sign-out revokes the refresh token at the host's revocation endpoint (RFC 7009, the public client named by `client_id`) before the local copy goes.
 
 ## App connection session
 
@@ -20,9 +28,8 @@ The host issues a short-lived connection credential after app approval, board co
 - `listResources(credential, board)` → `GET /apps/v1/boards/{board}/resources`
 - `createAppCard(credential, board, issue)` → `POST /apps/v1/boards/{board}/cards`
 - `readAppCard(credential, board, card)` → `GET /apps/v1/boards/{board}/cards/{card}`
-- `uploadAppAttachment(credential, board, card, fileKey, blob, filename)` → `POST /apps/v1/boards/{board}/cards/{card}/attachments/{file_key}`
 
-The SDK validates the 11-character native IDs, bounded paging, card input, app identity and mutation receipts. The `external_id` remains stable across a retry. A missing creation receipt is an unknown outcome and requires readback before replay. The attachment call is multipart (`attachment`, `sha256`, `byte_size`); the host checks the digest and size, answers an already stored `file_key` with the same receipt, and requires the `attachments.write` grant.
+The SDK validates the 11-character native IDs, bounded paging, card input, app identity and mutation receipts. The `external_id` remains stable across a retry. A missing creation receipt is an unknown outcome and requires readback before replay.
 
 These endpoints answer to the connection credential, never to the user's sign-in. A 401 or 403 there is reported as `app_credential` or `app_denied` and never as an expired sign-in session.
 
@@ -34,17 +41,32 @@ Langboard owns app-card provenance. `POST /apps/v1/boards/{board}/cards` records
 
 A pick is a clicked element or a rectangle the user drags on the page (`tag: "region"`, with position and size only). Each pick becomes exactly one cropped, annotated JPEG attachment (`tweezer-<request-uuid>-NN.jpg`). The overview is on by default and adds `tweezer-<request-uuid>-viewport.jpg` / `tweezer-<request-uuid>-full_page.jpg` when the user leaves the option ticked.
 
-A plain card's files go through the human native `upload_card_attachment` call, because attachment writes remain user-authorized in Langboard; an app-owned card's files go through the owning app's attachment endpoint. Each file carries the request UUID frozen with its draft, so the host replays an identical retry instead of storing a second copy, and the returned attachment uid is the proof of storage. Before a retry the card's attachment list is read back so files the card already has are skipped. When files fail after the card exists, the result card offers "사진 다시 올리기" for exactly the missing files; a partial upload never produces a success message.
+Evidence always goes through the person's own session, on a plain card and on an app-owned one alike. Langboard's SDK keeps native attachments available to users and user-delegated MCP clients on app-owned cards, and only `upload_card_attachment` answers with the file address that a card body needs to show an image; the app attachment endpoint's receipt carries none. Each file carries the request UUID frozen with its draft, so the host replays an identical retry instead of storing a second copy, and the returned attachment uid is the proof of storage. A retry reads the card's attachment list back once so files that already arrived are skipped. When files fail after the card exists, the result card offers "사진 다시 올리기" for exactly the missing files; a partial upload never produces a success message.
 
-The card description is built by `formatPayloadMarkdown`: the user's overall request, then one numbered section per pick with its comment (quoted), page address and title, CSS selector (elements only), position/size and viewport, and the attachment filename it belongs to. The draft freezes at first submit, so an unchanged retry sends exactly the same card.
+The card is created with a text body built by `formatPayloadMarkdown`: the user's overall request, then one numbered section per pick with its comment (quoted), page address and title, CSS selector (elements only), position/size and viewport, and the attachment filename it belongs to. Once the files are stored, the body is replaced once more (`replaceCardDescription`, against the revision just read) with every file shown as an image under its own section: each pick's crop, the two overview shots under `### 전체 화면`, and the recording's storyboard under `### 화면 녹화`. A body that already holds this text is left alone, so a retry after a lost answer edits nothing. A host without revision-bound bodies keeps the files as plain attachments.
+
+The card's own metadata is then written through `save_public_card_metadata`, one `tweezer.*` key per entry, as [key, value] pairs:
+
+| key | value |
+| --- | --- |
+| `tweezer.source` | `tweezer-chrome/<version>` |
+| `tweezer.request_id` | the request UUID shared by the card's files |
+| `tweezer.page_url`, `tweezer.page_title` | the page the first pick was made on |
+| `tweezer.environment` | browser, platform, viewport, language (JSON) |
+| `tweezer.picks` | number of picks |
+| `tweezer.pick.N` | one pick (JSON): `kind`, `selector`, `rect` (page pixels), `viewport_rect`, `viewport`, `page_url`, `page_title`, `text` (first 200 characters), `comment` (first 500), `attachment` |
+| `tweezer.overview` | the overview shots and their files (JSON) |
+| `tweezer.recording` | the recording's files, length and size (JSON) |
+
+Public metadata is Langboard's contract for external clients: it refuses reserved and secret-like keys, and Tweezer mirrors that rule so such a key is never sent. Text is cut, never dropped, to stay inside the 4000-character value limit. The writes are idempotent updates of the same keys. A host without the tool is reported as unsupported and nothing else is affected; any other failure leaves the result card with "다시 넣기", which repeats the finishing writes without sending the files again.
 
 Optional screen recording uses Chrome `getDisplayMedia` plus a local re-encode (`recorder.js`): a compact VP9/VP8 WebM (≤60 s, ≤4 MB, ≤1280 px wide, 8 fps, clamped bitrate) uploaded as `tweezer-<request-uuid>-interaction.webm` together with a storyboard JPEG of six timestamped key frames. The interaction log embedded in the description records timestamps, action types and target tags; typed fields contribute field name and text length only, and values appear only after the user's explicit opt-in. Password, token, secret and connection-credential values are redacted to `[redacted]` even with the opt-in on.
 
 Every card description ends with an environment block: browser name and version, operating system, screen size and language, collected locally from the browser.
 
-A follow-up note ("이어서 설명 보내기") appends a dated note to the last created card only when the host supports revision-bound description updates through `update_card`; where the host rejects it, the panel reports the feature as unavailable instead of retrying.
+A follow-up note ("이어서 설명 보내기") appends a dated note to the last created card through the same revision-bound description update; where the host rejects it, the panel reports the feature as unavailable instead of retrying.
 
-Tweezer does not read card status back. After a send the result card shows the card link, and "내가 보낸 문의" keeps the last five links.
+Tweezer does not read card status back. After a send the result card is the only thing on screen until "새 문의하기", and "내가 보낸 문의" keeps the last five links.
 
 Card links shown to the user honor an administrator-provided web-UI origin (`server.js cardLink`, supplied through the setup link's `ui` parameter) and fall back to the API origin's derived UI host. Server addresses are validated up front by the OAuth-discovery check (`verifyServer`): the discovery document at `/.well-known/oauth-authorization-server/mcp/oauth` must name issuer, authorization and token endpoints on the server's own origin.
 

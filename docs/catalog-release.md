@@ -16,8 +16,10 @@ The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackag
 ## Release checks
 
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
-Release `0.2.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `resources.read`
-and `attachments.write` (the owning app attaches its evidence). App-owned element feedback cards identify
+Release `0.2.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read`.
+The card's evidence files, body images and metadata go through the signed-in person's own session on
+app-owned cards too, which the SDK keeps available to users and user-delegated clients, so no attachment
+capability is declared. App-owned element feedback cards identify
 themselves with `app.<app-key>.element_feedback` — `app.tweezer.element_feedback` for this package — and
 the purple `🟣` marker.
 
@@ -26,7 +28,7 @@ the purple `🟣` marker.
 The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.0`, asset `langboard-app-tweezer.zip`
 (the build writes the same bytes as `tweezer-0.2.0.zip`). The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
 
-1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `resources.read` and `attachments.write` capabilities.
+1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read` capabilities.
 2. Grant Tweezer to the target board and select one approved `site` resource.
 3. Issue a connection credential. Enter it into the open extension panel only; it lasts at most 24 hours.
 
