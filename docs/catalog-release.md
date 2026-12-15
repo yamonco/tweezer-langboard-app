@@ -23,6 +23,16 @@ capability is declared. App-owned element feedback cards identify
 themselves with `app.<app-key>.element_feedback` — `app.tweezer.element_feedback` for this package — and
 the purple `🟣` marker.
 
+## Catalog entry
+
+Release `v0.2.0` is published (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.2.0) with the catalog asset `langboard-app-tweezer.zip`. The server's own `download_official_package` and `validate_package` (run from `OfficialAppPackages.py` with this entry added in memory) accept it: the asset is the release's only one by that name, its GitHub digest, address and size match, and the declaration carries key `tweezer` and version `0.2.0`. The line the server catalog needs:
+
+```python
+OfficialApp("tweezer", "yamonco/tweezer-langboard-app", "langboard-app-tweezer.zip", "Tweezer", "Page problem reports picked in Chrome, with evidence and position metadata.", "development"),
+```
+
+It follows the key of the declaration, not the `-panel` suffix of the signal-inbox apps: `tweezer` is the official name.
+
 ## Administrator installation
 
 The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.0`, asset `langboard-app-tweezer.zip`
