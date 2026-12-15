@@ -123,7 +123,7 @@ Check exactly these data types:
 | --- | --- |
 | Website content | Picked-element screenshots, page address and title, CSS selector, element text preview, and the optional full-page overview and screen recording are the report itself. |
 | User activity | The optional recording's interaction log (clicks; field names and text lengths only — typed values only after an explicit opt-in, sensitive fields always redacted). |
-| Authentication information | The OAuth access and refresh tokens for the user's LangBoard sign-in, kept in the extension's local storage on the device (not synced) and sent only to the connected server; revoked on 로그아웃. |
+| Authentication information | The OAuth access and refresh tokens for the user's LangBoard sign-in, kept in the extension's local storage on the device (not synced) and sent only to the connected server; removed on 로그아웃, which first asks the server to revoke them. |
 
 Do not check health, financial, personal communications, or any other category.
 

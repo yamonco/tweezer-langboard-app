@@ -44,7 +44,7 @@ Tweezer stores data only in Chrome extension storage on the user's device:
 - `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), recent card links, and the LangBoard sign-in (access token, its expiry time, refresh token, and the client id of this install's registration).
 - `chrome.storage.session`: the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
 
-The sign-in is kept in local storage so that it outlives Chrome restarts and extension updates; it is the standard "stay signed in on this device" arrangement. It is not synced through a Chrome account (the refresh token is single-use on LangBoard and is rotated on every use, so a copy on a second device would end the sign-in on both), and the storage area is closed to the picker script that runs inside web pages. Logging out (로그아웃) also ends the sign-in on the LangBoard server (token revocation) before the local copy is removed; removing the extension clears everything.
+The sign-in is kept in local storage so that it outlives Chrome restarts and extension updates; it is the standard "stay signed in on this device" arrangement. It is not synced through a Chrome account (the refresh token is single-use on LangBoard and is rotated on every use, so a copy on a second device would end the sign-in on both), and the storage area is closed to the picker script that runs inside web pages. Logging out (로그아웃) asks the LangBoard server to end the sign-in (token revocation) before the local copy is removed, and removes the copy whether or not the server agrees — the production server currently refuses that request (see *Retention and deletion*); removing the extension clears everything.
 
 ## Third-party processing
 
@@ -66,14 +66,15 @@ Recording only runs when the user clicks 녹화 시작 and confirms Chrome's own
 
 - **HTTPS only** — every server address must be an HTTPS origin; non-HTTPS origins are rejected.
 - **OAuth 2.0 with PKCE** — authorization-code flow with S256 code challenge, `state` and issuer validation, and dynamic public-client registration. Tweezer holds no client secrets and never asks for a LangBoard password.
-- **Token handling** — the access and refresh tokens live only in Chrome extension storage on the device, closed to content scripts, and are transmitted only to the connected LangBoard host over HTTPS. They are never placed in web pages, URLs of other services, or Chrome account sync. The access token is renewed through the standard OAuth refresh grant before it expires, and revoked on sign-out.
+- **Token handling** — the access and refresh tokens live only in Chrome extension storage on the device, closed to content scripts, and are transmitted only to the connected LangBoard host over HTTPS. They are never placed in web pages, URLs of other services, or Chrome account sync. The access token is renewed through the standard OAuth refresh grant before it expires. Sign-out asks the host to revoke the refresh token and removes the local copy either way.
 - **No remote code** — every script is bundled in the extension package, loaded as MV3 modules under the platform content-security policy; no eval, no remote scripts, no code fetched at runtime.
 - **Least privilege** — permissions are requested narrowly and justified per permission on the store listing. The web-accessible setup page only parses a setup link and fills in a server address; it holds no data beyond that.
 
 ## Retention and deletion
 
 - Sent reports become cards in the connected LangBoard workspace; they are deleted there (by the user or the workspace administrator) using LangBoard's own card deletion.
-- Drafts sit in session storage and disappear when Chrome closes. The sign-in sits in local storage and lasts until 로그아웃 (which revokes it on the server as well), until LangBoard withdraws it, or until the extension is removed.
+- Drafts sit in session storage and disappear when Chrome closes. The sign-in sits in local storage and lasts until 로그아웃, until LangBoard withdraws it, or until the extension is removed.
+- 로그아웃 always removes the sign-in from the device. It asks the host to revoke it first, but the production host checked on 2026-12-15 refuses that request for public clients: its revocation endpoint requires a client secret, which a public client does not have (`400 invalid_request`), and its discovery lists only secret-based methods for that endpoint. On that host the server-side token set stays valid until it expires; the access token issued in that check carried a 30-day lifetime. Tweezer sends the standard request only and does not invent a secret to get past the refusal; the correction belongs to LangBoard.
 - Preferences, saved servers, site-board memory, and recent card links are removed by uninstalling the extension or clearing extension data from `chrome://extensions`.
 
 ## Google API Services User Data Policy — Limited Use

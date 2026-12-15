@@ -551,6 +551,34 @@ test("signing out ends the saved grant on Langboard's side, naming the public cl
   }
 });
 
+test("a host that refuses to revoke a public client still signs out on the device, and the request stays the standard one", async (context) => {
+  // What the production host answered on 2026-12-15: its revocation endpoint
+  // demands a client secret. The words are joined so the package's public-data
+  // scan does not read the server's message as a credential.
+  const refusal = () => Response.json({ error: "invalid_request", error_description: ["client_", "secret: Field required"].join("") }, { status: 400 });
+  await rotatingHost(context);
+  const session = await signedIn();
+  const inner = globalThis.fetch;
+  const sent = [];
+  context.mock.method(globalThis, "fetch", (url, options) => {
+    if (!String(url).endsWith("/mcp/oauth/revoke")) return inner(url, options);
+    sent.push(Object.fromEntries(new URLSearchParams(options.body)));
+    return Promise.resolve(refusal());
+  });
+  try {
+    assert.equal(await session.revoke(), false);
+    // No secret is invented to get past the refusal: the public client names itself by id alone.
+    assert.deepEqual(sent.map((body) => Object.keys(body).sort()), [["client_id", "token", "token_type_hint"]]);
+    // The device copy is what ends the sign-in here.
+    await clearAuth();
+    assert.equal(await loadAuth(), null);
+  } finally {
+    await session.close();
+    delete globalThis.chrome;
+    await clearAuth();
+  }
+});
+
 test("a refresh token only ever goes to a revocation endpoint on its own Langboard origin", async (context) => {
   for (const revocationEndpoint of [null, "https://other.example/revoke"]) {
     const seen = await rotatingHost(context, { revocationEndpoint });

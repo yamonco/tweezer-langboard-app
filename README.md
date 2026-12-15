@@ -13,7 +13,7 @@ Tweezer is a Chrome side-panel extension for mostly elderly, non-technical users
 - Quick phrase chips, auto-suggested card title, and a confirm-before-send sheet listing exactly what will be sent (on by default, can be switched off).
 - While a report is on its way the whole panel is one picture of the send — the picked shots rise into a paper plane, with the real progress of the three steps (문의 만들기 → 사진 올리기 → 카드에 담기). Right after sending, the "보냈어요!" result card is the only thing on screen, with the form cleared; "새 문의하기" and the header's "초기화면" bring the empty report back; "내가 보낸 문의" lists the last five cards.
 - The card shows every photo in its body as well as among its attachments, and carries what was picked — CSS selector, position and size, page, comment — as the card's own metadata (`tweezer.*` keys), so the person fixing the page finds the exact spot.
-- Sign in once: the LangBoard sign-in is kept on the device (standard OAuth refresh), so Chrome restarts and extension updates no longer ask for it again. 로그아웃 ends it on the server too.
+- Sign in once: the LangBoard sign-in is kept on the device (standard OAuth refresh), so Chrome restarts and extension updates no longer ask for it again. 로그아웃 removes it from the device and asks the server to end it too (the production server currently refuses that request — see [docs/security.md](docs/security.md)).
 - The title box and the detail box each read as one rounded field with the microphone inside it; the detail box grows with what is typed.
 - Auto-save: picked items and typed text survive an accidental panel close (session storage, largest screenshots dropped first near quota).
 - Follow-up: "이어서 설명 보내기" appends a dated note to the last card when the server supports description updates.

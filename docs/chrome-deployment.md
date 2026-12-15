@@ -109,7 +109,8 @@ identity and ratings.
    card at the top after sending, and gives the panel a 초기화면 button and a stop
    button while dictating. It also stops a quick double press of the editor's 저장
    from logging an error. 0.5.0 keeps the sign-in on the device across Chrome
-   restarts (OAuth refresh; 로그아웃 revokes it), shows every photo in the card
+   restarts (OAuth refresh; 로그아웃 removes it from the device and asks the
+   server to revoke it), shows every photo in the card
    body as well as among its attachments, stores the selector and position of
    each pick as the card's own metadata, fills the panel with a picture of the
    send while it is on its way, leaves only the result on screen after it, and

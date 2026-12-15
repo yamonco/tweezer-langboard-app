@@ -697,7 +697,11 @@ export class LangboardSession {
 
   /**
    * End the sign-in on Langboard's side before the local copy goes. Best
-   * effort: a host that refuses, or no network, still signs out here.
+   * effort: a host that refuses, or no network, still signs out here, and
+   * answers false. The production host refused it on 2026-12-15: its
+   * revocation endpoint requires a client secret, which a public client
+   * does not have. The request stays the standard one (RFC 7009, `client_id`
+   * alone); the correction belongs to the host.
    */
   async revoke() {
     const stored = await loadAuth().catch(() => null);
