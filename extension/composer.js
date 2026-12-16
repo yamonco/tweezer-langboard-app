@@ -307,11 +307,15 @@ async function saveSession(nextSession, nextOrigin) {
 
 const clearSavedSession = () => clearAuth();
 
-// App mode for this panel page: the sign-in opened an app connection that
-// listed at least one board. The board picker then lists exactly those.
-function isAppMode() {
-  return Boolean(appSession);
+// App mode is a property of the picked board: the sign-in's app connection
+// lists the boards that receive the app's cards, and a report picked on one
+// of them goes through that connection. Every other listed board keeps the
+// direct flow.
+function isAppBoard(boardUid) {
+  return Boolean(appSession?.boards.some((entry) => entry.uid === boardUid));
 }
+
+const isAppMode = () => isAppBoard(board.value);
 
 // --- Connected / logged-out views -------------------------------------------------------------
 function showConnectedState(targetOrigin) {
@@ -503,7 +507,9 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   serverExtra = await getActiveServerExtra();
   await saveSession(nextSession, target);
   const remembered = await refreshSiteMapping();
-  renderBoards(appBoards.length ? appBoards : projects, appBoards.length ? [] : favoritesResult, draft?.board || workspaceBoard || remembered);
+  // The app's boards come first; the boards the account already used stay listed after them.
+  const listed = [...appBoards, ...projects.filter((item) => !isAppBoard(item.uid))];
+  renderBoards(listed, favoritesResult, draft?.board || workspaceBoard || remembered);
   // Said only where Langboard issued a refresh token: that is what keeps the
   // sign-in alive on this device.
   signinNote.hidden = !nextSession.refreshToken;
@@ -1189,7 +1195,7 @@ async function deliver(report_) {
       });
       report_.card = receipt.card_uid;
     }
-    lastReport = { board: report_.board, card: report_.card, title: report_.title };
+    lastReport = { board: report_.board, card: report_.card, title: report_.title, mode: report_.mode };
   }
   const total = Math.max(1, report_.files.length);
   let done = 0;
@@ -1315,7 +1321,7 @@ async function runSubmit() {
     draft.urls ??= {};
     await deliver(draft);
 
-    lastReport = { board: draft.board, card: draft.card, title: draft.title };
+    lastReport = { board: draft.board, card: draft.card, title: draft.title, mode: draft.mode };
     await recent.push({
       cardUid: draft.card,
       boardUid: draft.board,
@@ -1416,14 +1422,14 @@ followupSend.addEventListener("click", async () => {
   followupSend.disabled = true;
   followupSend.textContent = "보내는 중...";
   try {
-    if (isAppMode()) await appendAppNote(text);
+    if (lastReport.mode === "app") await appendAppNote(text);
     else await session.appendCardNote(lastReport.board, lastReport.card, text, NOTE_HEADING);
     followupText.value = "";
     report("추가 설명을 보냈어요.");
   } catch (error) {
     // Hosts without note support lose the button for this session; on an
     // app card a rights refusal means the same thing. Other failures stay retryable.
-    if (error?.code === "unsupported" || (isAppMode() && error?.code === "app_denied")) {
+    if (error?.code === "unsupported" || (lastReport.mode === "app" && error?.code === "app_denied")) {
       doneFollowup.hidden = true;
       followupBox.hidden = true;
     }
