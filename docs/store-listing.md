@@ -1,15 +1,19 @@
-# Chrome Web Store listing — Tweezer 0.5.1
+# Chrome Web Store listing — Tweezer 0.6.0
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.5.1-store.zip` (no manifest key — the store keeps the
+`dist/tweezer-chrome-0.6.0-store.zip` (no manifest key — the store keeps the
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
-Submitted for review on 2026-12-16 with the test instructions of section 7,
-set to publish by itself once the review passes; until then 0.4.0 stays live.
+0.5.1 was submitted for review on 2026-12-16 with the test instructions of
+section 7 as they stood then, set to publish by itself once the review passes;
+until a review passes 0.4.0 stays live. The 0.6.0 package replaces that draft
+when it is uploaded: it is the first version that needs no visit to LangBoard's
+web page, and it goes up only after LangBoard's server side for it is on
+production (section 7).
 
 ## 1. Summary (manifest description, max 132 characters)
 
@@ -46,6 +50,7 @@ English (123 chars, for an English locale variant):
 - **보냈어요 확인**: 보내면 화면 맨 위에 '보냈어요!'와 카드 링크가 바로 보이고, '새 문의하기'로 깔끔하게 다음 문의를 시작해요. '내가 보낸 문의'에서 최근 보낸 카드를 다시 열 수 있어요.
 - **자동 저장**: 실수로 패널을 닫아도 담은 사진과 적은 글이 남아 있어요.
 - **한 번만 로그인**: 로그인은 이 기기에 유지돼요. Chrome을 다시 켜도, 확장이 업데이트돼도 다시 로그인하지 않아도 돼요.
+- **로그인하면 바로 보드 선택**: Tweezer 카드를 받는 게시판이 목록 맨 위에 바로 나와요. LangBoard 웹 페이지에 들어가 승인할 필요가 없어요.
 - **카드에 바로 보이는 사진**: 보낸 사진은 첨부 파일뿐 아니라 카드 글 속에도 바로 보여요. 고른 곳의 위치와 선택자도 카드 정보에 함께 남아 고치는 사람이 바로 찾을 수 있어요.
 - **보내는 동안 한눈에**: 보내는 동안 패널 전체가 보내는 그림으로 바뀌고 진행 상황을 보여줘요. 보낸 뒤에는 결과 화면만 깔끔하게 남아요.
 - **화면 녹화 (선택)**: '영상 남기기' 버튼 하나로 문제 상황을 최대 60초, 4MB 크기의 압축 WebM으로 담아 함께 보낼 수 있어요. 기본 설정으로는 입력한 글자 내용은 기록하지 않아요.
@@ -141,24 +146,25 @@ The permission justifications on that tab must follow the code, not an earlier v
 
 ## 7. Test instructions (dashboard → 액세스 → 테스트 안내)
 
-The dashboard holds three fields there: 사용자 이름 (100 characters), 비밀번호 (100 characters) and 추가 안내 (500 characters). Google's own text on that page asks for the test account's credentials and steps whenever sign-in is needed, and says the details stay confidential and are used only for review. Saved on 2026-12-16 with the reviewer account and the steps below. The credentials are typed into the dashboard and never written into this repository.
+The dashboard holds three fields there: 사용자 이름 (100 characters), 비밀번호 (100 characters) and 추가 안내 (500 characters). Google's own text on that page asks for the test account's credentials and steps whenever sign-in is needed, and says the details stay confidential and are used only for review. The credentials are typed into the dashboard and never written into this repository. The steps saved on 2026-12-16 were the 0.5.1 ones; the steps below replace them with the 0.6.0 upload.
 
 The account is a sign-in made for reviewers, not anybody's working account:
 
-- an e-mail/password sign-in, because the LangBoard consent page offers "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in. That sign-in sent the browser straight back to the panel in a browser with no LangBoard session (checked on 2026-12-16); the consent page also carries an "Allow Access" form, which none of the runs needed (docs/sdk-contract.md);
-- not an employee of the server: LangBoard classifies it as `external`. Such an account signs in and calls tools like any other, but each board has to be approved for the client connection on LangBoard's web page before `get_projects` lists it, once per connection. Nothing in the extension can grant that, so the steps send the reviewer to that page once (docs/sdk-contract.md);
-- a member of one board created for review, named `Tweezer review` in the instructions below, with `read`, `card_write` and `card_update` there — the upload, the body replacement, the metadata write and the archival all need `card_update` — and no administrator role and no access to any other board;
+- an e-mail/password sign-in, because the LangBoard sign-in page offers "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in. That sign-in sends the browser straight back to the panel in a browser with no LangBoard session (checked on 2026-12-16);
+- not an employee of the server: LangBoard classifies it as `external`. Since 0.6.0 that makes no difference. The board created for review accepts Tweezer's cards from every signed-in account, so the reviewer's own sign-in is enough: no page of LangBoard's web interface is opened, and nothing is approved there;
+- a member of the board created for review, named `Tweezer review` below, so the reviewer can open the created card on LangBoard's web page. The submission itself does not depend on that membership;
 - kept for as long as the item is listed, because every later update is reviewed again.
 
-The steps were run on production on 2026-12-16 by that account through the extension's own SDK code: sign-in, no board before the approval, the board after it, a card with a picture, the replaced body, the metadata, the read-back, a renewal, and a second sign-in. The panel's labels are Korean only, and LangBoard's web page is shown in the viewer's language, so the steps give the web labels in English and in Korean. The connection chooser lists the account's connections oldest first and the reviewer's own is the newest, hence "the last connection".
+With 0.6.0 the panel asks LangBoard at sign-in which boards accept Tweezer's cards and lists them first, so the board is chosen inside the panel. The panel's labels are Korean only. The 0.6.0 steps have not been run on production yet: they are run there by that account through the extension's own SDK code once LangBoard's release that opens submissions is deployed, and the result is recorded here before the package is uploaded.
 
-추가 안내 (494 characters):
+추가 안내 (449 characters):
 
 > Use the LangBoard username and password above.
 > 1. Open https://example.com, click the Tweezer icon (or the puzzle menu).
-> 2. Panel: "Langboard로 로그인", then "Sign in with Email & Password". No boards yet: expected.
-> 3. Open https://langboard.yamon.io/board/73JphWnD39g, sign in with it, click "Langboard MCP", pick the last connection, tick both boxes, click "Save board access". Korean: "랭보드 MCP", "보드 접근 승인 저장".
-> 4. Reopen the panel: "고치고 싶은 곳 고르기", click any element, "보내기" twice. A card appears.
+> 2. Panel: "Langboard로 로그인", then "Sign in with Email & Password".
+> 3. Panel: "고치고 싶은 곳 고르기", click any element on the page, then "보내기" twice. A card appears.
+> 4. Optional: the card is in the board https://langboard.yamon.io/board/73JphWnD39g (sign in with the same account).
+> Nothing needs to be approved on the LangBoard web page.
 
 ## 8. Reviewer notes (paste into "Notes for reviewers", English)
 
@@ -171,7 +177,7 @@ Testable without an account:
 - The context menu entry and the Ctrl/Cmd+Shift+Y shortcut open the panel; no network request is made to any page content.
 - Verify no background activity: no scheduled capture, no requests to third parties, no analytics (inspect the service worker and network traffic).
 
-For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required; the reviewer account under 액세스 → 테스트 안내 is a member of the board "Tweezer review" on the publisher's server. That board has to be approved once for the reviewer's own connection on LangBoard's web page; 테스트 안내 gives the steps. After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
+For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required; the reviewer account under 액세스 → 테스트 안내 is given for the publisher's server. Since 0.6.0 no page of LangBoard's web interface is part of the flow: at sign-in the extension asks LangBoard which boards accept its cards and lists them first, and the reviewer's own sign-in is enough to send — no board approval, no client connection to pick. After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the board the reviewer picked.
 
 Voice: the first press of a microphone button shows "마이크 허용하기" instead of starting — Chrome never displays its microphone prompt inside a side panel. Pressing it opens a tab with Chrome's own permission prompt; after Allow, the tab closes and dictation starts in the panel with a live level meter. Deny the prompt to see the plain-language instruction instead.
 
@@ -184,6 +190,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.5.1.
+- Icons/logo: reuse the existing store item assets; no change required for 0.6.0.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update. 0.6.0 lists the boards that accept Tweezer's cards right after sign-in, so nobody has to open LangBoard's web page or approve a connection first: pick a board in the panel and send.

@@ -45,6 +45,15 @@ upload it as the Langboard catalog package.
 1. Approve the declaration with its `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read` capabilities.
 2. On each board that should receive Tweezer's cards, grant Tweezer those capabilities and turn on `Allow any signed-in account to send this app's cards to this board` (`모든 로그인 사용자가 이 앱의 카드를 이 보드로 보낼 수 있음`).
 
+The grants have to be complete. A board keeps the grants it had when the package
+is updated — `0.2.1` could not declare `attachments.write` — and `connect_app`
+repeats each board's grants to the extension, which sends a report through the
+app connection only to a board that grants all of `cards.create`, `cards.read`,
+`cards.presentation`, `attachments.write` and `resources.read`. On a board
+with fewer grants the panel keeps the direct flow, where an account without
+rights on the board still has no way in. So after the upgrade, save the
+consent of every board again with the full list.
+
 Nothing else is per-user. No connection credential is issued by hand and no site resource is
 selected: each person who signs in gets an app connection and credential from `connect_app`, the
 panel lists the boards opened this way, and the report names its site by itself. A board that keeps

@@ -76,8 +76,14 @@ the host's secret store. See [Chrome identity](https://developer.chrome.com/docs
 The board's grant to the app, opened to every signed-in account, authorizes
 app-card creation there: each person receives a short-lived connection
 credential from `connect_app` at sign-in. A board that keeps submissions closed
-still needs the account's own rights, card update included. Do not publish or
-share connection credentials.
+still needs the account's own rights, card update included. Grant the app every
+capability the package declares on each board: `connect_app` repeats the
+board's grants to the extension, which sends a report through the app
+connection only to a board that grants all of `cards.create`, `cards.read`,
+`cards.presentation`, `attachments.write` and `resources.read`. A board bound
+to an earlier package version keeps the grants it had, so after an upgrade save
+its consent again with the full list. Do not publish or share connection
+credentials.
 
 ## Publish through the LangBoard official catalog
 
@@ -95,10 +101,13 @@ Tweezer is already a public store item — ID
 계획. Do not create a new item; upload updates to the same one to keep the
 identity and ratings.
 
-1. Upload `dist/tweezer-chrome-0.5.1-store.zip` — the key-stripped variant — to
-   the existing item. Confirm the printed version (0.5.1) and that the store ID
-   still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload.
-2. **Store listing**: paste the 0.5.1 copy from
+1. Upload `dist/tweezer-chrome-0.6.0-store.zip` — the key-stripped variant — to
+   the existing item. Confirm the printed version (0.6.0) and that the store ID
+   still reads `ipfdfcpmmjbeeejfiidbalbaholffio` after upload. Upload it only
+   after the LangBoard release that opens submissions is on production and the
+   reviewer account has run the steps on it ([store-listing](store-listing.md),
+   section 7).
+2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
    experience (pick, confirm sheet, completion screen), and version notes.
@@ -121,7 +130,9 @@ identity and ratings.
    clicks, a page Tweezer has not been invoked on yet is named as such with the
    toolbar icon as the one thing to press, and that press continues the picking
    by itself. It also tells Chrome's own pages, which can never be picked, from
-   web pages.
+   web pages. 0.6.0 lists the boards that accept Tweezer's cards right after
+   sign-in, so nobody has to open LangBoard's web page or approve a connection
+   first; pick a board in the panel and send.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use
@@ -172,7 +183,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | Symptom | Check |
 | --- | --- |
 | Login opens but no boards appear | Confirm API origin, native OAuth readiness, account membership and board visibility. |
-| No app board is listed | Confirm the app is installed, granted on the board, and opened to every signed-in account. |
+| No app board is listed | Confirm the app is installed, the board grants it every capability the package declares, and, for accounts without rights on the board, that it is opened to every signed-in account. A board bound to an earlier package version keeps its old grants: save its consent again with the full list. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
