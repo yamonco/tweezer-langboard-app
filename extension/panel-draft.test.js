@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildDraft, cardMetadata, draftDescription } from "./panel-draft.js";
-import { formatPayloadMarkdown, isPublicMetadataKey } from "./langboard.js";
+import { isPublicMetadataKey } from "./langboard.js";
+import { formatPayloadMarkdown } from "./report-format.js";
 
 const JPEG = "data:image/jpeg;base64,/9j/2Q==";
 
@@ -36,7 +37,6 @@ async function draftOf({ items = [ITEM()], recording = null, recordingFiles = as
     details: "이렇게 고쳐 주세요",
     actions: recording ? [{ type: "click", at: "2026-12-15T10:00:00.000Z", tag: "button", name: "로그인" }] : [],
     appMode: false,
-    resourceUid: "",
   });
 }
 

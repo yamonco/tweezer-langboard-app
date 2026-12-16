@@ -2,12 +2,18 @@ import { capturePage, cropImage, decodeCapture, elementCrop, elementHighlight } 
 import { openEditor } from "./editor.js";
 import {
   apiOrigin,
+  appDescriptionLimit,
   cardUrl,
   connectSdk,
+  identifyClient,
   isNativeUid,
+  LangboardError,
   normalizeApiAddress,
+  noteBlock,
   reconnectSdk,
 } from "./langboard.js";
+import { APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation, NOTE_HEADING } from "./app-info.js";
+import { appBoardUnavailable, appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
 import { QUICK_PHRASES, STEPS, currentStep, friendlyError, suggestTitle } from "./friendly.js";
 import { mountSteps } from "./steps.js";
 import { mountChips } from "./chips.js";
@@ -46,9 +52,6 @@ const column = byId("column");
 const priority = byId("priority");
 const siteMap = byId("site-map");
 const rememberSite = byId("remember-site");
-const resource = byId("resource");
-const credential = byId("credential");
-const loadResources = byId("load-resources");
 const submit = byId("submit");
 const pick = byId("pick");
 const pickHint = byId("pick-hint");
@@ -88,16 +91,18 @@ const sendingStatus = byId("sending-status");
 const sendingBar = byId("sending-bar");
 const sendingShots = byId("sending-shots");
 const sendingSteps = [...byId("sending-steps").children];
-const fields = [board, column, priority, resource, credential, titleInput, detailsInput];
+const fields = [board, column, priority, titleInput, detailsInput];
 
 const STORAGE_API_ORIGIN = "tweezer.apiOrigin";
 const STORAGE_SITE_BOARDS = "tweezer.siteBoards";
-const SESSION_CREDS_KEY = "tweezer.boardCredentials";
 const AUTOSTART_KEY = "tweezer.autostart";
 const AUTOSTART_MAX_AGE_MS = 120_000;
 const STEP_ORDER = STEPS.map((step) => step.id);
+// The host learns this extension's name before the first sign-in.
+identifyClient(APP_NAME, APP_VERSION);
 
 let session = null;
+let appSession = null; // the app connection of this panel page; memory only
 let origin = "";
 let serverExtra = { ui: "", help: "", at: 0 };
 let savedServers = [];
@@ -302,23 +307,10 @@ async function saveSession(nextSession, nextOrigin) {
 
 const clearSavedSession = () => clearAuth();
 
-async function loadBoardCredential(boardUid) {
-  if (!chrome.storage?.session || !isNativeUid(boardUid)) return "";
-  const stored = await chrome.storage.session.get(SESSION_CREDS_KEY).catch(() => ({}));
-  return stored[SESSION_CREDS_KEY]?.[boardUid] ?? "";
-}
-
-async function saveBoardCredential(boardUid, value) {
-  if (!chrome.storage?.session || !isNativeUid(boardUid)) return;
-  const stored = await chrome.storage.session.get(SESSION_CREDS_KEY).catch(() => ({}));
-  const map = { ...(stored[SESSION_CREDS_KEY] ?? {}) };
-  if (value) map[boardUid] = value;
-  else delete map[boardUid];
-  await chrome.storage.session.set({ [SESSION_CREDS_KEY]: map }).catch(() => {});
-}
-
-function isAppConnectionMode() {
-  return Boolean(credential.value.trim() && isNativeUid(resource.value));
+// App mode for this panel page: the sign-in opened an app connection that
+// listed at least one board. The board picker then lists exactly those.
+function isAppMode() {
+  return Boolean(appSession);
 }
 
 // --- Connected / logged-out views -------------------------------------------------------------
@@ -350,6 +342,7 @@ function showLoggedOutState() {
   doneEl.hidden = true;
   pendingUpload = null;
   session = null;
+  appSession = null;
   learnedUiOrigin = "";
   picking = false;
   doneFollowup.hidden = true;
@@ -445,9 +438,6 @@ async function refreshSiteMapping({ autoSelectBoard = false } = {}) {
 }
 
 async function onBoardChanged() {
-  resource.replaceChildren(new Option("승인된 사이트 미사용 (일반 문의)", ""));
-  resource.disabled = true;
-  credential.value = await loadBoardCredential(board.value);
   const remembered = await readSiteBoard(siteHost);
   rememberSite.checked = Boolean(remembered && remembered === board.value);
   void loadColumnsForBoard(board.value);
@@ -488,11 +478,22 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
     nextSession.listBoards(),
     nextSession.listFavoriteBoards().catch(() => []),
   ]);
-  if (draft && !projects.some((item) => item.uid === draft.board)) {
+  // The app step never blocks or breaks the sign-in: a host without the
+  // connect_app tool, any failure, or an empty board list silently keeps
+  // the direct flow. The credential stays in memory for this panel page.
+  let app = null;
+  try {
+    app = await nextSession.connectApp(APP_KEY);
+  } catch {
+    app = null;
+  }
+  const appBoards = app?.boards ?? [];
+  if (draft && ![...appBoards, ...projects].some((item) => item.uid === draft.board)) {
     throw new Error("이 문의를 이어서 보내려면 같은 게시판을 볼 수 있는 계정이 필요해요.");
   }
   await session?.close().catch(() => {});
   session = nextSession;
+  appSession = appBoards.length ? app : null;
   origin = target;
   learnedUiOrigin = "";
   // The registry keeps ui/help beside the origin; the active key stays a bare origin string.
@@ -502,7 +503,7 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   serverExtra = await getActiveServerExtra();
   await saveSession(nextSession, target);
   const remembered = await refreshSiteMapping();
-  renderBoards(projects, favoritesResult, draft?.board || workspaceBoard || remembered);
+  renderBoards(appBoards.length ? appBoards : projects, appBoards.length ? [] : favoritesResult, draft?.board || workspaceBoard || remembered);
   // Said only where Langboard issued a refresh token: that is what keeps the
   // sign-in alive on this device.
   signinNote.hidden = !nextSession.refreshToken;
@@ -510,8 +511,12 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   await onBoardChanged();
   await recent.render();
   await refreshServerList();
-  if (!projects.length) {
-    report("보낼 수 있는 게시판이 없어요. 관리자에게 확인해 주세요.");
+  if (!projects.length && !appBoards.length) {
+    // The connect_app answer names the real gap: without it, only the
+    // administrator knows why no board is listed.
+    report(app
+      ? "보낼 보드가 없습니다. 관리자가 보드에 Tweezer 앱을 연결했는지 확인해 주세요."
+      : "보낼 수 있는 게시판이 없어요. 관리자에게 확인해 주세요.");
   } else if (restored) {
     report("로그인을 되찾았어요. 하던 작업을 이어갈 수 있어요.");
   } else {
@@ -594,37 +599,6 @@ disconnectButton.addEventListener("click", async () => {
   workspace.clear();
   showLoggedOutState();
   report("로그아웃했어요.");
-});
-
-loadResources.addEventListener("click", async () => {
-  if (!session) return report("먼저 LangBoard에 로그인해 주세요.");
-  if (!isNativeUid(board.value)) return report("문의를 보낼 게시판을 먼저 골라 주세요.");
-  if (!credential.value.trim()) return report("Tweezer 연결 자격 증명을 입력해 주세요.");
-  loadResources.disabled = true;
-  resource.disabled = true;
-  try {
-    report("승인된 사이트를 불러오는 중...");
-    const page = await session.listResources(credential.value.trim(), board.value);
-    const sites = page.items.filter((item) => item.resource_type === "site" && isNativeUid(item.resource_uid));
-    resource.replaceChildren(
-      new Option("승인된 사이트 선택", ""),
-      ...sites.map((item) => new Option(item.external_resource_id || item.resource_uid, item.resource_uid)),
-    );
-    resource.disabled = sites.length === 0;
-    if (sites.length === 1) {
-      resource.value = sites[0].resource_uid;
-    } else if (siteHost) {
-      const matched = sites.find((item) => String(item.external_resource_id || "").includes(siteHost));
-      if (matched) resource.value = matched.resource_uid;
-    }
-    await saveBoardCredential(board.value, credential.value.trim());
-    report(sites.length ? `승인된 사이트 ${sites.length}개를 불러왔어요.` : "이 연결에서 쓸 수 있는 승인된 사이트가 없어요.");
-  } catch (error) {
-    reportError(error, "resources");
-  } finally {
-    loadResources.disabled = false;
-    updateAll();
-  }
 });
 
 board.addEventListener("change", () => {
@@ -1077,10 +1051,10 @@ recordRemove.addEventListener("click", () => {
 });
 
 // --- Submission -------------------------------------------------------------------------------
-// Evidence always goes through the person's own session, on a plain card and
-// on an app-owned one alike: Langboard keeps native attachments available to
-// users and user-delegated clients on app-owned cards, and only this upload
-// answers with the file address the card body needs to show the image.
+// A plain card sends everything through the person's own session. An
+// app-owned card creates, uploads and writes its body through the app
+// connection the sign-in opened, and only its public metadata still goes
+// through the native session.
 async function uploadFile(file, index) {
   report(`자료 올리는 중... (${index + 1}/${draft.files.length})`);
   const receipt = await session.uploadAttachment(draft.board, draft.card, file.filename, file.data_url.split(",", 2)[1], { requestUuid: file.requestUuid });
@@ -1089,19 +1063,110 @@ async function uploadFile(file, index) {
   draft.uploaded.add(file.filename);
 }
 
+// One app request with the in-memory credential. A refused credential (401)
+// has executed nothing, so the request is repeated once with a fresh one;
+// an unknown outcome (timeout, network) is never repeated.
+async function withAppCredential(run) {
+  try {
+    return await run(appSession);
+  } catch (error) {
+    if (error?.code !== "app_credential") throw error;
+    appSession = await session.connectApp(APP_KEY);
+    return run(appSession);
+  }
+}
+
+// The app card's resource: the site the report was picked on, when the board
+// already knows it; otherwise the site by identity on an open board, or the
+// board's first resource.
+async function createAppOwnedCard(report_) {
+  const board = appSession.boards.find((entry) => entry.uid === report_.board);
+  const first = report_.evidence[0]?.selection ?? {};
+  const resource = resolveAppResource(board, hostOf(first.url || first.page));
+  if (!resource) throw appBoardUnavailable();
+  return withAppCredential((app) => session.createAppCard(app.token, report_.board, {
+    ...resource,
+    externalId: report_.externalId,
+    title: report_.title,
+    description: report_.description,
+    cardType: ELEMENT_FEEDBACK,
+    presentation: elementFeedbackPresentation(app.appKey),
+  }));
+}
+
+// One app upload: the file key derives from the request UUID and the file's
+// name, so the identical retry replays instead of storing a second copy. A
+// receipt without a file address (`created: false` from before the host kept
+// addresses) leaves that file a plain attachment instead of failing the report.
+async function uploadAppFile(report_, file, index) {
+  report(`자료 올리는 중... (${index + 1}/${report_.files.length})`);
+  const answer = await withAppCredential((app) => session.uploadAppCardAttachment(
+    app.token, report_.board, report_.card, appFileKey(report_.externalId, file.filename, index),
+    dataUrlBytes(file.data_url), file.filename,
+  ));
+  const url = answer.receipt?.url;
+  if (typeof url === "string" && url) report_.urls[file.filename] = url;
+  report_.uploaded.add(file.filename);
+}
+
+// The app card's body and its revision, or null when the host answers none:
+// the files then stay plain attachments, as on a native host without
+// revision-bound descriptions.
+async function readAppCardBody(app, board, card) {
+  const current = await session.readAppCard(app.token, board, card);
+  const description = current?.description;
+  if (typeof description?.content !== "string" || !isRevision(description.revision)) return null;
+  return { content: description.content, revision: description.revision };
+}
+
+// The app card's finishing writes: the body with every file shown as an
+// image, then the card's own metadata. The body is written against the
+// revision just read; after a conflict it is read once more, and only the
+// initial or the final text is written again — anything else is another
+// person's edit and stays untouched. A refused metadata write costs nothing
+// here: on an app-owned card the person may hold no native rights at all.
+async function finishAppCard(report_) {
+  const finalBody = draftDescription(report_, report_.urls);
+  await withAppCredential(async (app) => {
+    const current = await readAppCardBody(app, report_.board, report_.card);
+    if (!current) return;
+    let plan = planDescription(current.content, current.revision, { initial: report_.description, final: finalBody });
+    if (plan.action !== "replace") return;
+    try {
+      await session.replaceAppCardDescription(app.token, report_.board, report_.card, finalBody, plan.expectedRevision);
+    } catch (error) {
+      if (error?.status !== 409) throw error;
+      const reread = await readAppCardBody(app, report_.board, report_.card);
+      if (!reread) return;
+      plan = planDescription(reread.content, reread.revision, { initial: report_.description, final: finalBody, conflicted: true });
+      if (plan.action !== "replace") return;
+      await session.replaceAppCardDescription(app.token, report_.board, report_.card, finalBody, plan.expectedRevision);
+    }
+  });
+  try {
+    await session.saveCardMetadata(report_.board, report_.card, cardMetadata(report_));
+  } catch {
+    // Any refusal here is the app path's "host without the tool": no retry button.
+  }
+}
+
 // The files are on the card. Its body then shows them as images, and its own
 // metadata carries what was picked and where. Both are whole writes of the
 // frozen report, so a retry only writes what is missing.
 async function finishReport(report_) {
   setProgress(0.85, "finish", "카드에 사진과 정보를 넣는 중...");
   report("카드에 사진과 정보를 넣는 중...");
-  try {
-    await session.replaceCardDescription(report_.board, report_.card, draftDescription(report_, report_.urls));
-  } catch (error) {
-    // A host without body updates keeps the files as plain attachments.
-    if (error?.code !== "unsupported") throw error;
+  if (report_.mode === "app") {
+    await finishAppCard(report_);
+  } else {
+    try {
+      await session.replaceCardDescription(report_.board, report_.card, draftDescription(report_, report_.urls));
+    } catch (error) {
+      // A host without body updates keeps the files as plain attachments.
+      if (error?.code !== "unsupported") throw error;
+    }
+    await session.saveCardMetadata(report_.board, report_.card, cardMetadata(report_));
   }
-  await session.saveCardMetadata(report_.board, report_.card, cardMetadata(report_));
   report_.finished = true;
 }
 
@@ -1112,12 +1177,7 @@ async function deliver(report_) {
     setProgress(0.05, "create", "문의를 만드는 중...");
     report("문의를 만드는 중...");
     if (report_.mode === "app") {
-      const receipt = await session.createAppCard(credential.value.trim(), report_.board, {
-        resource_uid: report_.resourceUid,
-        external_id: report_.externalId,
-        title: report_.title,
-        description: report_.description,
-      });
+      const receipt = await createAppOwnedCard(report_);
       report_.card = receipt.card_uid;
     } else {
       const receipt = await session.createDirectCard(report_.board, {
@@ -1131,23 +1191,36 @@ async function deliver(report_) {
     }
     lastReport = { board: report_.board, card: report_.card, title: report_.title };
   }
-  // A card made just now has no files yet. Only a retry reads the card's list
-  // back, so files that already arrived are skipped instead of sent again. The
-  // lookup is best effort: an identical upload replays instead of storing a
-  // second copy, so a failed lookup never blocks the retry.
-  const present = fresh ? new Set() : new Set((await session.listAttachments(report_.board, report_.card).catch(() => []))
-    .map((item) => item.name ?? item.filename));
   const total = Math.max(1, report_.files.length);
   let done = 0;
-  for (const file of report_.files) {
-    if (present.has(file.filename) || report_.uploaded.has(file.filename)) {
+  if (report_.mode === "app") {
+    // The app upload replays under the same file key, so the card's list
+    // need not be read back: only what this panel has not stored is sent,
+    // and a replay of a lost answer succeeds instead of storing a copy.
+    for (const [index, file] of report_.files.entries()) {
+      if (report_.uploaded.has(file.filename)) continue;
+      setProgress(0.15 + 0.6 * (done / total), "upload");
+      await uploadAppFile(report_, file, index);
       done += 1;
-      continue;
+      setProgress(0.15 + 0.6 * (done / total), "upload");
     }
-    setProgress(0.15 + 0.6 * (done / total), "upload");
-    await uploadFile(file, done);
-    done += 1;
-    setProgress(0.15 + 0.6 * (done / total), "upload");
+  } else {
+    // A card made just now has no files yet. Only a retry reads the card's list
+    // back, so files that already arrived are skipped instead of sent again. The
+    // lookup is best effort: an identical upload replays instead of storing a
+    // second copy, so a failed lookup never blocks the retry.
+    const present = fresh ? new Set() : new Set((await session.listAttachments(report_.board, report_.card).catch(() => []))
+      .map((item) => item.name ?? item.filename));
+    for (const file of report_.files) {
+      if (present.has(file.filename) || report_.uploaded.has(file.filename)) {
+        done += 1;
+        continue;
+      }
+      setProgress(0.15 + 0.6 * (done / total), "upload");
+      await uploadFile(file, done);
+      done += 1;
+      setProgress(0.15 + 0.6 * (done / total), "upload");
+    }
   }
   if (!report_.finished) await finishReport(report_);
 }
@@ -1235,8 +1308,7 @@ async function runSubmit() {
       title: titleInput.value.trim(),
       details: detailsInput.value.trim(),
       actions: recordingPanel.actions,
-      appMode: isAppConnectionMode(),
-      resourceUid: resource.value,
+      appMode: isAppMode(),
       report,
     });
     draft.uploaded ??= new Set();
@@ -1259,13 +1331,11 @@ async function runSubmit() {
     draft = null;
     workspaceBoard = "";
     fields.forEach((field) => { field.disabled = false; });
-    resource.disabled = resource.options.length <= 1;
     resetComposer();
     showDone();
     report("보냈어요! '문의 열기'에서 확인할 수 있어요.");
   } catch (error) {
     fields.forEach((field) => { field.disabled = false; });
-    resource.disabled = resource.options.length <= 1;
     if (draft?.card) {
       // The card exists; only its files or the finishing writes are missing.
       // The form is cleared like after any sent report, and the result card
@@ -1321,6 +1391,20 @@ doneFollowup.addEventListener("click", () => {
   if (!followupBox.hidden) followupText.focus();
 });
 
+// The app card's follow-up: read the body, append the dated note in the
+// native note format, write it back against the revision just read.
+async function appendAppNote(text) {
+  await withAppCredential(async (app) => {
+    const current = await readAppCardBody(app, lastReport.board, lastReport.card);
+    if (!current) throw new LangboardError("This Langboard host does not support app description updates.", { code: "unsupported" });
+    const block = noteBlock(text, NOTE_HEADING);
+    if (current.content.length + block.length > appDescriptionLimit) {
+      throw new LangboardError("Appending would exceed the app description limit.", { code: "description_too_long" });
+    }
+    await session.replaceAppCardDescription(app.token, lastReport.board, lastReport.card, current.content + block, current.revision);
+  });
+}
+
 followupSend.addEventListener("click", async () => {
   const text = followupText.value.trim();
   if (!text || !lastReport || !session || submitting) return;
@@ -1332,12 +1416,14 @@ followupSend.addEventListener("click", async () => {
   followupSend.disabled = true;
   followupSend.textContent = "보내는 중...";
   try {
-    await session.appendCardNote(lastReport.board, lastReport.card, text);
+    if (isAppMode()) await appendAppNote(text);
+    else await session.appendCardNote(lastReport.board, lastReport.card, text, NOTE_HEADING);
     followupText.value = "";
     report("추가 설명을 보냈어요.");
   } catch (error) {
-    // Hosts without note support lose the button for this session; other failures stay retryable.
-    if (error?.code === "unsupported") {
+    // Hosts without note support lose the button for this session; on an
+    // app card a rights refusal means the same thing. Other failures stay retryable.
+    if (error?.code === "unsupported" || (isAppMode() && error?.code === "app_denied")) {
       doneFollowup.hidden = true;
       followupBox.hidden = true;
     }
@@ -1409,7 +1495,7 @@ byId("help").addEventListener("click", () => {
 });
 
 // --- Field change tracking --------------------------------------------------------------------
-for (const field of [board, column, priority, credential, titleInput, detailsInput]) {
+for (const field of [board, column, priority, titleInput, detailsInput]) {
   field.addEventListener("input", onDraftChanged);
   field.addEventListener("change", onDraftChanged);
 }

@@ -17,7 +17,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - The store ZIP has no manifest `key`; the unpacked build keeps it and shows its own ID.
 - The context menu entry, toolbar click and Ctrl/Cmd+Shift+Y open the panel and never close it on a second click; the toolbar click never closes the panel by accident.
 - Picking works by click and by dragging a rectangle. A dragged region is captured exactly as drawn with no selector, and the click the browser fires after the drag adds no second item. The full-page overview option is on by default.
-- Attachments reach the card: every file is uploaded through `upload_card_attachment` with its request UUID (or the owning app's attachment endpoint for an app-owned card), and a failed upload shows "사진 다시 올리기" on the result card instead of a success message.
+- Attachments reach the card: every file is uploaded through `upload_card_attachment` with its request UUID, or through the owning app's attachment endpoint under a stable file key derived from the request UUID and the file's name (an identical retry replays instead of storing a second copy), and a failed upload shows "사진 다시 올리기" on the result card instead of a success message.
 - After a send the panel shows the "보냈어요!" card at the top with picks, title and notes cleared. "새 문의하기" and the header's "초기화면" return to an empty report; the latter asks first when something unsent would be lost.
 - While dictating, the microphone button is the stop button (a square, labelled "받아쓰기 끝내기").
 - 큰 글씨 and 진하게 modes persist across panel reloads; sound cues and voice read-back follow their preferences.
@@ -25,9 +25,8 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 
 ## Host gates
 
-- Langboard administrator installs and approves the release package.
-- A board administrator grants the declared capabilities and selects a `site` resource.
-- The MV3 extension completes native OAuth PKCE and board discovery through the selected Langboard host.
+- The Langboard administrator installs and approves the release package once, and on each board that should receive the app's cards from everyone enables the app's capabilities and turns on submissions from any signed-in account. Nothing else is per-user: the person only signs in, and Tweezer opens the app connection itself.
+- The MV3 extension completes native OAuth PKCE and board discovery through the selected Langboard host, and on a host that offers `connect_app` it lists exactly the boards that receive the app's cards and sends app-owned cards without a pasted credential, an approved-site list, or a per-connection web board approval. A host without the tool, a failed call, or an empty board list falls back to the direct flow; when `connect_app` answers zero boards and no native board is listed either, the panel says "보낼 보드가 없습니다. 관리자가 보드에 Tweezer 앱을 연결했는지 확인해 주세요." (contract; not yet verified on production).
 - Acceptance in the designated Windows QA Chrome profile must prove: two elements picked on one page (each producing one cropped, annotated JPEG attachment), one comment entered by voice dictation, the confirm-before-send sheet listing every attachment before submission, one created card whose description lists both picks with their comments and selectors plus the environment block, and duplicate-safe retry with expired-session recovery.
 
 ## New-flow gates

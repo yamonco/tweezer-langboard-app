@@ -1,6 +1,6 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.5.1 of the Chrome extension "Tweezer".
+Effective for version 0.6.0 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 
@@ -26,6 +26,7 @@ When the user builds a report, Tweezer prepares:
 - **Environment info** — browser name and version, operating system, screen size, and language, attached to every card.
 - **Card body and metadata** — the card shows each photo in its body as well as in its attachment list, and carries the per-pick facts above (selector, position and size, page address and title, text preview, comment) as the card's own metadata under `tweezer.*` keys, so whoever fixes the page can find the exact spot.
 - **OAuth sign-in data** — a LangBoard access token and a refresh token obtained through Chrome's sign-in flow, used only to talk to the connected server.
+- **App connection data** — the LangBoard app connection that Tweezer opens on the signed-in session right after sign-in answers a short-lived credential, used only to create app-owned cards on the connected server. It is kept in the open panel's memory and never stored or synced.
 
 Tweezer never takes screenshots on its own, and has no scheduled or background capture. The only typing Tweezer observes on the page is the recording interaction log described below — field names and lengths by default, values only on explicit opt-in.
 
@@ -43,6 +44,7 @@ Tweezer stores data only in Chrome extension storage on the user's device:
 
 - `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), recent card links, and the LangBoard sign-in (access token, its expiry time, refresh token, and the client id of this install's registration).
 - `chrome.storage.session`: the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
+- The LangBoard app connection credential is not stored at all: it lives only in the open panel's memory and is discarded when the panel closes or the user logs out.
 
 The sign-in is kept in local storage so that it outlives Chrome restarts and extension updates; it is the standard "stay signed in on this device" arrangement. It is not synced through a Chrome account (the refresh token is single-use on LangBoard and is rotated on every use, so a copy on a second device would end the sign-in on both), and the storage area is closed to the picker script that runs inside web pages. Logging out (로그아웃) asks the LangBoard server to end the sign-in (token revocation) before the local copy is removed, and removes the copy whether or not the server agrees — the production server currently refuses that request (see *Retention and deletion*); removing the extension clears everything.
 

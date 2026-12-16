@@ -16,14 +16,14 @@ The browser translates page language into the Langboard `element_feedback` card 
 ## Ubiquitous language
 
 - **Board** means a Langboard project UID.
-- **Site resource** means a host-approved site resource UID selected for a board.
+- **Site resource** means a site resource the host has attached to a board.
 - **App card** means a card created through the Langboard app connection contract.
 - **Pick** means one captured page element with its cropped screenshot, comment and metadata.
 - **Confirm sheet** means the pre-send recap listing every attachment.
 - **Site mapping** means a hostname-to-board UID suggestion stored in Chrome local storage.
 - **Setup link** means a `chrome-extension://…/setup.html#server=…` link built from an installed ID.
 
-OAuth access and app-connection credentials have separate owners. OAuth discovers boards and invokes native user actions. The app connection reads approved resources and creates app-owned cards. The sign-in (access token, refresh token, client id) is kept in `chrome.storage.local` through `auth-store.js`, closed to content scripts and renewed under a Web Lock shared by every panel window (`LangboardSession.renew`), so it outlives Chrome restarts; the app-connection credential and the unsent draft stay in session storage.
+OAuth access and the app connection have separate owners. OAuth discovers boards and invokes native user actions; right after a sign-in — fresh or restored — the same session opens the app connection through the native `connect_app` tool, which names the boards that receive the app's cards for this account. The sign-in (access token, refresh token, client id) is kept in `chrome.storage.local` through `auth-store.js`, closed to content scripts and renewed under a Web Lock shared by every panel window (`LangboardSession.renew`), so it outlives Chrome restarts; the app connection's credential stays in the open panel's memory only and is never written to storage, and the unsent draft stays in session storage.
 
 The page script is injected when a pick starts, and Chrome leaves a copy of it in the page when the extension is updated or reloaded. Such a copy can no longer reach the panel, so it retires on the first event it sees: it takes down its banner, pins and comment box and stops handling events, and the copy injected afterwards has the page to itself (`detached` in `extension/content.js`). Page access comes from `activeTab`, which every update and every change of tab takes away until Tweezer is invoked on the tab again. A tab without access hides its address, so the panel tries to arm it and reads Chrome's answer instead of judging by the address; the toolbar press is reported to an open panel by the worker (`tweezer:invoked`) so that picking waiting there continues by itself.
 

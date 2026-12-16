@@ -16,12 +16,13 @@ The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackag
 ## Release checks
 
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
-Release `0.2.1` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read` (the same set as `0.2.0`); it differs from `0.2.0` only in the extension it carries (0.5.1, which keeps picking working right after an update).
-The card's evidence files, body images and metadata go through the signed-in person's own session on
-app-owned cards too, which the SDK keeps available to users and user-delegated clients, so no attachment
-capability is declared. App-owned element feedback cards identify
-themselves with `app.<app-key>.element_feedback` — `app.tweezer.element_feedback` for this package — and
-the purple `🟣` marker.
+Release `0.3.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read`.
+The card, its evidence files and its body images all go through the Langboard app endpoints with the
+connection credential that the native `connect_app` tool issues for the signed-in person, so the
+package declares `attachments.write` next to the card capabilities. Release `0.2.1` declared the same
+set without it and sent its evidence through the person's native session. App-owned element feedback
+cards identify themselves with `app.<app-key>.element_feedback` — `app.tweezer.element_feedback` for
+this package — and the purple `🟣` marker.
 
 ## Catalog entry
 
@@ -33,24 +34,31 @@ OfficialApp("tweezer", "yamonco/tweezer-langboard-app", "langboard-app-tweezer.z
 
 It follows the key of the declaration, not the `-panel` suffix of the signal-inbox apps: `tweezer` is the official name.
 
+That entry still names `v0.2.1`. Release `0.3.0` is built but not published: `dist/langboard-app-tweezer.zip` holds it, and it becomes `v0.3.0` with the same asset name when the entry is moved to it.
+
 ## Administrator installation
 
-The catalog entry points to `yamonco/tweezer-langboard-app`, release `v0.2.1`, asset `langboard-app-tweezer.zip`
-(the build writes the same bytes as `tweezer-0.2.1.zip`). The Chrome extension ZIP is a separate artifact. Do not upload it as the Langboard catalog package.
+The Langboard administrator installs `dist/langboard-app-tweezer.zip` (built as `tweezer-0.3.0.zip`
+with the same bytes) through the app registry. The Chrome extension ZIP is a separate artifact. Do not
+upload it as the Langboard catalog package.
 
-1. Approve the declaration and its `panels.render`, `cards.create`, `cards.read`, `cards.presentation` and `resources.read` capabilities.
-2. Grant Tweezer to the target board and select one approved `site` resource.
-3. Issue a connection credential. Enter it into the open extension panel only; it lasts at most 24 hours.
+1. Approve the declaration with its `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read` capabilities.
+2. On each board that should receive Tweezer's cards, grant Tweezer those capabilities and turn on `Allow any signed-in account to send this app's cards to this board` (`모든 로그인 사용자가 이 앱의 카드를 이 보드로 보낼 수 있음`).
 
-Customer acceptance requires native OAuth, board and site selection, one selected page element, both reviewed captures, one created `app.tweezer.element_feedback` card and two readable attachment records.
+Nothing else is per-user. No connection credential is issued by hand and no site resource is
+selected: each person who signs in gets an app connection and credential from `connect_app`, the
+panel lists the boards opened this way, and the report names its site by itself. A board that keeps
+the option off still receives cards from accounts that hold rights on it. Installing the package
+alone grants no board access.
+
+Customer acceptance requires native OAuth, the board picked from the list `connect_app` answers, one
+selected page element, both reviewed captures, one created `app.tweezer.element_feedback` card whose
+evidence and body images came through the app connection, and no step on the Langboard web page.
 
 ```sh
 python3 scripts/validate_package.py
-node --test extension/langboard.test.js
+node --test extension/*.test.js
 npm run build:extension
 python3 scripts/build_package.py
 python3 scripts/package_extension.py
 git diff --check
-```
-
-After installation, board consent, site resource selection, and connection credential issuance remain host-controlled steps. Installing the package alone grants no board access.

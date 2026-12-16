@@ -2,7 +2,8 @@
 // and a markdown body with an environment block) and the plain-language summary
 // for the confirm sheet. Pure assembly: the session calls stay in composer.js.
 import { describeBrowser, describeSend } from "./friendly.js";
-import { appVersion, formatPayloadMarkdown } from "./langboard.js";
+import { formatPayloadMarkdown } from "./report-format.js";
+import { APP_VERSION } from "./app-info.js";
 
 // The page's viewport as it was when the last element was picked; the panel's
 // own size says nothing about the page the report is about.
@@ -81,7 +82,7 @@ const clip = (value, limit) => {
  * Keys stay under `tweezer.` and away from words Langboard reserves
  * (token, secret, session, ...), which its public metadata refuses.
  */
-export function cardMetadata(draft, { version = appVersion } = {}) {
+export function cardMetadata(draft, { version = APP_VERSION } = {}) {
   const picks = Array.isArray(draft.evidence) ? draft.evidence : [];
   const entries = [
     ["tweezer.source", `tweezer-chrome/${version}`],
@@ -126,7 +127,6 @@ export async function buildDraft({
   details,
   actions,
   appMode,
-  resourceUid,
   report,
 }) {
   const externalId = crypto.randomUUID();
@@ -158,13 +158,14 @@ export async function buildDraft({
   const recordingFile = files.find((file) => isRecordingVideo(file.filename));
   const storyboard = files.find((file) => isStoryboard(file.filename));
   const draft = {
+    // "app" is decided by the panel's automatic app connection; the resource
+    // on the board is resolved when the card is created.
     mode: appMode ? "app" : "direct",
     board,
     title,
     columnUid: columnValue || "leftmost",
     priority: priorityValue || "P2",
     externalId,
-    resourceUid: appMode ? resourceUid : null,
     card: null,
     files,
     feedback: details,

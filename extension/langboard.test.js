@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { apiOrigin, cardPresentation, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, formatPayloadMarkdown, isPublicMetadataKey, LangboardError, LangboardSession, normalizeApiAddress, oauthScope, reconnectSdk, revokeTokens, supportsRefresh, TWEEZER_CARD_PRESENTATION } from "./langboard.js";
+import { apiOrigin, cardUrl, connectSdk, deriveUiOrigin, discoverMetadata, findAttachment, identifyClient, isPublicMetadataKey, LangboardError, LangboardSession, normalizeApiAddress, noteBlock, oauthScope, reconnectSdk, revokeTokens, supportsRefresh } from "./langboard.js";
+import { formatPayloadMarkdown } from "./report-format.js";
 import { clearAuth, loadAuth, saveAuth } from "./auth-store.js";
+
+test("the Langboard client names no app of its own", async () => {
+  // Other apps use this client as it is: the app's name, card type, card
+  // presentation and note heading all come from the app's own modules.
+  const source = await readFile(new URL("./langboard.js", import.meta.url), "utf8");
+  for (const literal of [/tweezer/i, /element_feedback/, /추가 설명/]) assert.doesNotMatch(source, literal);
+});
 
 test("the user selects an exact HTTPS API origin", () => {
   assert.equal(apiOrigin("https://board.example"), "https://board.example");
@@ -29,7 +38,7 @@ test("app endpoint rejections name the credential or the board grant, never the 
   await assert.rejects(session.listResources("expired-token", "Board000001"), (error) => error.code === "app_credential" && error.status === 401);
   expired.mock.restore();
   context.mock.method(globalThis, "fetch", appRejection(403, "capability not granted"));
-  await assert.rejects(session.createAppCard("fixture", "Board000001", { resource_uid: "Site0000001", external_id: "e", title: "t" }), (error) => error.code === "app_denied" && error.status === 403);
+  await assert.rejects(session.createAppCard("fixture", "Board000001", { resourceUid: "Site0000001", externalId: "e", title: "t", cardType: "issue" }), (error) => error.code === "app_denied" && error.status === 403);
 });
 
 const identityFor = (appKey) => async () => Response.json({ schema_version: 1, app_key: appKey, connection_uid: "Conn000001", credential_uid: "Cred000001", organization_uid: null });
@@ -39,29 +48,21 @@ test("app card retries retain the same external identity and API destination", a
   context.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(options.redirect, "error");
     assert.equal(options.headers.Authorization, "Bearer fixture");
-    if (url === "https://board.example/apps/v1/identity") return identityFor("tweezer")();
     assert.equal(url, "https://board.example/apps/v1/boards/Board000001/cards");
     assert.equal(options.method, "POST");
     bodies.push(JSON.parse(options.body));
     return Response.json({ card_uid: "Card0000001", created: bodies.length === 1 });
   });
-  const issue = { external_id: "fixture-issue", resource_uid: "Site0000001", title: "Sample" };
-  const expected = { ...issue, card_type: "element_feedback", presentation: TWEEZER_CARD_PRESENTATION };
+  // The app names its card type; without a presentation nothing else is sent.
+  const issue = { resourceUid: "Site0000001", externalId: "fixture-issue", title: "Sample", cardType: "issue" };
+  const expected = { resource_uid: "Site0000001", external_id: "fixture-issue", title: "Sample", card_type: "issue" };
   const session = new LangboardSession("https://board.example", null, null);
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.equal((await session.createAppCard("fixture", "Board000001", issue)).card_uid, "Card0000001");
   assert.deepEqual(bodies, [expected, expected]);
-});
-
-test("Tweezer cards use the shared Langboard presentation contract", () => {
-  assert.deepEqual(TWEEZER_CARD_PRESENTATION, {
-    version: 1,
-    key: "app.tweezer.element_feedback",
-    axis: "type",
-    name: "Tweezer feedback",
-    description: "Feedback captured from a selected page element by Tweezer.",
-    icon: "🟣",
-  });
+  for (const cardType of [undefined, "", "Element Feedback", "a".repeat(65)]) {
+    await assert.rejects(session.createAppCard("fixture", "Board000001", { ...issue, cardType }), (error) => error.code === "invalid_card");
+  }
 });
 
 test("attachment reconciliation follows the native continuation and checks identity", async () => {
@@ -85,6 +86,7 @@ test("the app connection contract pages resources and reads an owned card", asyn
         items: [{ resource_uid: "Site0000001", resource_type: "site", external_resource_id: "portal", access_revision: 1, health: "unknown" }], next_cursor: null });
     }
     return Response.json({ card_uid: "Card0000001", title: "Selected element", ownership_revision: 1,
+      description: { content: "본문", revision: "a".repeat(64) },
       attachments: [{ uid: "Media000001", name: "current.jpg" }], next_offset: null });
   });
   const session = new LangboardSession("https://board.example", null, null);
@@ -92,38 +94,224 @@ test("the app connection contract pages resources and reads an owned card", asyn
   assert.equal(resources.items[0].resource_uid, "Site0000001");
   const card = await session.readAppCard("fixture-token", "Board000001", "Card0000001");
   assert.equal(card.title, "Selected element");
+  assert.match(card.description.revision, /^[0-9a-fA-F]{64}$/);
   assert.equal(requests[0].options.headers.Authorization, "Bearer fixture-token");
   assert.equal(requests[1].options.headers.Authorization, "Bearer fixture-token");
 });
 
-test("app card creation sends only the app credential and keys the presentation to the installed app", async (context) => {
+test("app card creation sends only the app credential and the presentation the app built", async (context) => {
+  const presentation = { version: 1, key: "app.twizzer.issue", axis: "type", name: "Issue", description: "d", icon: "📋" };
   let request;
   context.mock.method(globalThis, "fetch", async (url, options) => {
-    if (url === "https://board.example/apps/v1/identity") return identityFor("twizzer")();
+    // No identity read: the app key came from its app connection.
+    assert.equal(url, "https://board.example/apps/v1/boards/Board000001/cards");
     request = { url, options };
     return Response.json({ card_uid: "Card0000001", created: true, receipt_uid: "Receipt00001" }, { status: 201 });
   });
   const session = new LangboardSession("https://board.example", null, null);
   const receipt = await session.createAppCard("fixture-token", "Board000001", {
-    resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
-    description: "Details",
+    resourceUid: "Site0000001", externalId: "app-issue-1", title: "Selected element", description: "Details",
+    cardType: "issue", presentation,
   });
   assert.equal(receipt.card_uid, "Card0000001");
-  assert.equal(request.url, "https://board.example/apps/v1/boards/Board000001/cards");
   assert.equal(request.options.headers.Authorization, "Bearer fixture-token");
   assert.deepEqual(JSON.parse(request.options.body), {
-    resource_uid: "Site0000001", external_id: "tweezer-issue-1", title: "Selected element",
-    description: "Details", card_type: "element_feedback",
-    presentation: { ...TWEEZER_CARD_PRESENTATION, key: "app.twizzer.element_feedback" },
+    resource_uid: "Site0000001", external_id: "app-issue-1", title: "Selected element",
+    description: "Details", card_type: "issue", presentation,
   });
 });
 
-test("the presentation key follows the app key and refuses anything but a Langboard app key", () => {
-  assert.equal(cardPresentation().key, "app.tweezer.element_feedback");
-  assert.equal(cardPresentation("twizzer").key, "app.twizzer.element_feedback");
-  for (const key of ["", "Tweezer", "app.key", "twizzer ", null]) {
-    assert.throws(() => cardPresentation(key), (error) => error.code === "invalid_connection");
+test("the client registers under the name its app gave, or a neutral one", async (context) => {
+  const neutral = await loginThrough(context, ["openid", "profile", "email", "mcp:access"]);
+  assert.equal(neutral.registration.client_name, "Langboard app");
+  identifyClient("Example Reporter", "1.2.3");
+  try {
+    const named = await loginThrough(context, ["openid", "profile", "email", "mcp:access"]);
+    assert.equal(named.registration.client_name, "Example Reporter");
+    assert.equal(named.clientInfo, "Example Reporter");
+  } finally {
+    identifyClient("Langboard app", "0.0.0");
   }
+  for (const [name, version] of [["", "1.0.0"], ["App", "1.0"], ["App", "v1.0.0"], ["x".repeat(81), "1.0.0"], [null, "1.0.0"]]) {
+    assert.throws(() => identifyClient(name, version), (error) => error.code === "invalid_client");
+  }
+});
+
+// A connect_app answer shaped as the host gives it; the token is the "lbac_" form.
+const APP_TOKEN = `lbac_${"a".repeat(43)}`;
+const CONNECT_APP_RESULT = {
+  app: { key: "twizzer", name: "Twizzer", version: "0.2.1" },
+  connection: { uid: "Conn0000001", state: "connected" },
+  credential: { token: APP_TOKEN, expires_at: "2026-12-16T12:00:00+00:00" },
+  boards: [{
+    uid: "Board000001", title: "Board", submission_scope: "users", card_types: ["issue"], resource_types: ["site"],
+    resources: [{ uid: "Site0000001", type: "site", external_id: "example.com" }],
+  }],
+};
+
+// A session whose host answers connect_app with a value, a tool error result
+// or a transport error.
+const connectClient = (answer) => new LangboardSession("https://board.example", {
+  callTool: async ({ name }) => {
+    assert.equal(name, "connect_app");
+    if (answer instanceof Error) throw answer;
+    return answer?.isError ? answer : { structuredContent: answer };
+  },
+}, null);
+
+test("connectApp validates the host's answer into a frozen app session", async () => {
+  const app = await connectClient(CONNECT_APP_RESULT).connectApp("twizzer");
+  assert.deepEqual(app, {
+    appKey: "twizzer", appName: "Twizzer", appVersion: "0.2.1",
+    connectionUid: "Conn0000001", token: APP_TOKEN,
+    expiresAt: Date.parse("2026-12-16T12:00:00+00:00"),
+    boards: CONNECT_APP_RESULT.boards,
+  });
+  // The value is frozen all the way down: the credential and board list may
+  // not change under a caller that keeps it.
+  assert.equal(Object.isFrozen(app) && Object.isFrozen(app.boards) && Object.isFrozen(app.boards[0]), true);
+  assert.equal(Object.isFrozen(app.boards[0].resources) && Object.isFrozen(app.boards[0].resources[0]), true);
+  for (const key of ["", "Tweezer", "app.key", "twizzer ", null, "a".repeat(33)]) {
+    await assert.rejects(connectClient(CONNECT_APP_RESULT).connectApp(key), (error) => error.code === "invalid_app_key");
+  }
+});
+
+test("a host without the connect_app tool is reported as unsupported so the panel can fall back", async () => {
+  const missing = connectClient(Object.assign(new Error("Tool connect_app not found. Available tools: get_projects"), { code: -32602 }));
+  await assert.rejects(missing.connectApp("twizzer"), (error) => error.code === "unsupported");
+  const methodMissing = connectClient(Object.assign(new Error("Method not found"), { code: -32601 }));
+  await assert.rejects(methodMissing.connectApp("twizzer"), (error) => error.code === "unsupported");
+  const refused = connectClient({ isError: true, content: [{ type: "text", text: "Unknown tool: connect_app" }] });
+  await assert.rejects(refused.connectApp("twizzer"), (error) => error.code === "unsupported");
+});
+
+test("connectApp refuses an answer whose shape it cannot trust", async () => {
+  const broken = (patch) => connectClient({
+    ...CONNECT_APP_RESULT,
+    ...patch,
+    boards: patch.boards ?? CONNECT_APP_RESULT.boards.map((board) => ({ ...board, ...patch.board })),
+  });
+  const invalid = (error) => error.code === "invalid_connection";
+  await assert.rejects(broken({ app: { key: "twizzer", name: "", version: "" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ connection: { uid: "Conn0000001", state: "pending" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ connection: { uid: "short", state: "connected" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ credential: { token: "nope", expires_at: "2026-12-16T12:00:00+00:00" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ credential: { token: APP_TOKEN, expires_at: "언젠가" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ board: { submission_scope: "anyone" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ board: { uid: "short" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ board: { card_types: "element_feedback" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ board: { resources: [{ uid: "Site0000001" }] } }).connectApp("twizzer"), invalid);
+  await assert.rejects(connectClient({ ...CONNECT_APP_RESULT, boards: "없음" }).connectApp("twizzer"), invalid);
+  await assert.rejects(connectClient({}).connectApp("twizzer"), invalid);
+});
+
+test("an open board's card names its site by identity, never by UID and identity together", async (context) => {
+  const bodies = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "https://board.example/apps/v1/identity") return identityFor("twizzer")();
+    bodies.push(JSON.parse(options.body));
+    return Response.json({ card_uid: "Card0000001", created: true }, { status: 201 });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const presentation = { version: 1, key: "app.twizzer.issue", axis: "type", name: "Issue", description: "d", icon: "📋" };
+  await session.createAppCard("fixture-token", "Board000001", {
+    resourceType: "site", externalResourceId: "example.com", externalId: "app-issue-1", title: "제목", cardType: "issue", presentation,
+  });
+  assert.deepEqual(bodies[0], {
+    resource_type: "site", external_resource_id: "example.com", external_id: "app-issue-1", title: "제목",
+    card_type: "issue", presentation,
+  });
+  const known = await session.createAppCard("fixture-token", "Board000001", {
+    resourceUid: "Site0000001", externalId: "app-issue-2", title: "제목", cardType: "issue", presentation,
+  });
+  assert.equal(known.card_uid, "Card0000001");
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1], {
+    resource_uid: "Site0000001", external_id: "app-issue-2", title: "제목", card_type: "issue", presentation,
+  });
+  const invalid = (error) => error.code === "invalid_card";
+  const named = { resourceUid: "Site0000001", externalId: "e", title: "t", cardType: "issue" };
+  await assert.rejects(session.createAppCard("t", "Board000001", { ...named, resourceType: "site", externalResourceId: "x" }), invalid);
+  await assert.rejects(session.createAppCard("t", "Board000001", { externalId: "e", title: "t", cardType: "issue" }), invalid);
+  await assert.rejects(session.createAppCard("t", "Board000001", { resourceType: "site", externalId: "e", title: "t", cardType: "issue" }), invalid);
+  await assert.rejects(session.createAppCard("t", "Board000001", { resourceUid: "short", externalId: "e", title: "t", cardType: "issue" }), (error) => error.code === "invalid_uid");
+});
+
+// "fake", hashed, for the multipart assertions.
+const UPLOAD_BYTES = new Uint8Array([102, 97, 107, 101]);
+const UPLOAD_SHA256 = "b5d54c39e66671c9731b9f471e585d8262cd4f54963f0c93082d8dcf334d4c78";
+
+test("the app attachment upload sends the file, its SHA-256 and its size, and replays under the same file key", async (context) => {
+  const requests = [];
+  const receiptOf = (created) => ({
+    created,
+    receipt: {
+      attachment_uid: "Media000001", file_key: "request-1-shot.jpg", filename: "shot.jpg",
+      sha256: UPLOAD_SHA256, byte_size: UPLOAD_BYTES.byteLength, revision: 1,
+      ...(created ? { url: "https://board.example/file/x/card_attachment/shot.jpg", available: true } : {}),
+    },
+  });
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url: String(url), options });
+    const form = options.body;
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer fixture-token");
+    assert.equal(form.get("sha256"), UPLOAD_SHA256);
+    assert.equal(form.get("byte_size"), String(UPLOAD_BYTES.byteLength));
+    const file = form.get("attachment");
+    assert.equal(file.name, "shot.jpg");
+    assert.equal(Buffer.from(new Uint8Array(await file.arrayBuffer())).toString(), "fake");
+    return Response.json(receiptOf(requests.length === 1), { status: requests.length === 1 ? 201 : 200 });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const key = "request-1-shot.jpg";
+  const created = await session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, UPLOAD_BYTES, "shot.jpg");
+  assert.equal(created.created, true);
+  assert.equal(created.receipt.url, "https://board.example/file/x/card_attachment/shot.jpg");
+  // The identical bytes under the same key replay: a success without a file address.
+  const replay = await session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, UPLOAD_BYTES, "shot.jpg");
+  assert.equal(replay.created, false);
+  assert.equal(replay.receipt.url, undefined);
+  assert.deepEqual(requests.map(({ url }) => url), [
+    "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/attachments/request-1-shot.jpg",
+    "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/attachments/request-1-shot.jpg",
+  ]);
+  // A Blob and an ArrayBuffer carry the same bytes.
+  const blob = await session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, new Blob([UPLOAD_BYTES]), "shot.jpg");
+  const buffered = await session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, UPLOAD_BYTES.buffer.slice(0), "shot.jpg");
+  assert.equal(blob.created && buffered.created, false);
+  const invalid = (error) => error.code === "invalid_attachment";
+  await assert.rejects(session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", "bad key!", UPLOAD_BYTES, "shot.jpg"), invalid);
+  await assert.rejects(session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", ".leading", UPLOAD_BYTES, "shot.jpg"), invalid);
+  await assert.rejects(session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", `${"a".repeat(129)}`, UPLOAD_BYTES, "shot.jpg"), invalid);
+  await assert.rejects(session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, UPLOAD_BYTES, ""), invalid);
+  await assert.rejects(session.uploadAppCardAttachment("fixture-token", "Board000001", "Card0000001", key, "ZmFrZQ==", "shot.jpg"), invalid);
+});
+
+test("the app description replacement carries the revision it was given and validates the receipt", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ method: options.method, body: JSON.parse(options.body) });
+    return Response.json({ card_uid: "Card0000001", revision: "b".repeat(64), changed: true });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const receipt = await session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", "새 본문", "a".repeat(64));
+  assert.equal(receipt.changed, true);
+  assert.deepEqual(requests[0], { method: "PUT", body: { description: "새 본문", expected_revision: "a".repeat(64) } });
+  await session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", "새 본문");
+  assert.deepEqual(requests[1], { method: "PUT", body: { description: "새 본문" } });
+  await assert.rejects(session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", ""), (error) => error.code === "description_too_long");
+  await assert.rejects(session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", "x".repeat(100001)), (error) => error.code === "description_too_long");
+  await assert.rejects(session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", "본문", "nope"), (error) => error.code === "invalid_revision");
+  // A stale revision is the host's 409, surfaced for the panel's single re-read.
+  context.mock.method(globalThis, "fetch", appRejection(409, "expected_revision does not match"));
+  await assert.rejects(session.replaceAppCardDescription("fixture-token", "Board000001", "Card0000001", "새 본문", "a".repeat(64)),
+    (error) => error.status === 409 && error.code === "http_error");
+});
+
+test("noteBlock is the one dated block the native and the app follow-up write", () => {
+  assert.equal(noteBlock("버튼을 다시 눌러 봐도 조용해요", "## 추가 설명", new Date("2026-12-16T09:00:00Z")),
+    "\n\n## 추가 설명 (2026-12-16)\n\n버튼을 다시 눌러 봐도 조용해요");
 });
 
 test("native OAuth board discovery can read starred boards separately", async () => {
@@ -257,6 +445,7 @@ async function loginThrough(context, scopesSupported, discovery = {}) {
     if (path === "/mcp/oauth/stream") {
       seen.streamAuth = new Headers(options.headers).get("Authorization");
       const message = JSON.parse(body);
+      if (message.method === "initialize") seen.clientInfo = message.params?.clientInfo?.name;
       return message.id === undefined ? new Response(null, { status: 202 })
         : Response.json({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "fixture", version: "0" } } });
     }
@@ -668,7 +857,7 @@ function bundleClient(calls, { content = "본문", revision = "a".repeat(64), ne
 test("appendCardNote appends a dated block through revision-bound replacement", async () => {
   const calls = [];
   const session = new LangboardSession("https://board.example", bundleClient(calls), null);
-  const receipt = await session.appendCardNote("Board000001", "Card0000001", "버튼 위치를 다시 확인해 주세요.");
+  const receipt = await session.appendCardNote("Board000001", "Card0000001", "버튼 위치를 다시 확인해 주세요.", "## 추가 설명");
   assert.deepEqual(receipt, { changed: true, description_revision: "b".repeat(64), description_chars: 42 });
   assert.deepEqual(calls.map(({ name }) => name), ["get_card_bundle", "update_card"]);
   const { args } = calls[1];
@@ -682,7 +871,7 @@ test("appendCardNote appends a dated block through revision-bound replacement", 
 test("appendCardNote follows the bounded description continuation before writing", async () => {
   const calls = [];
   const session = new LangboardSession("https://board.example", bundleClient(calls, { content: "앞", nextCursor: "cursor-1" }), null);
-  await session.appendCardNote("Board000001", "Card0000001", "메모");
+  await session.appendCardNote("Board000001", "Card0000001", "메모", "## 추가 설명");
   assert.deepEqual(calls.map(({ name }) => name), ["get_card_bundle", "get_card_bundle", "update_card"]);
   assert.equal(calls[1].args.section_cursor, "cursor-1");
   assert.match(calls[2].args.change.description, /^앞 뒤\n\n## 추가 설명/);

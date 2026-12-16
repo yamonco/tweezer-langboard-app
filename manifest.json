@@ -3,7 +3,7 @@
   "declaration": {
     "schema_version": 2,
     "key": "tweezer",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "name": "Tweezer",
     "description": "Report a problem spot on any web page from the Tweezer Chrome extension as an app-owned Langboard card.",
     "capabilities": [
@@ -11,6 +11,7 @@
       "cards.create",
       "cards.read",
       "cards.presentation",
+      "attachments.write",
       "resources.read"
     ],
     "resource_types": [

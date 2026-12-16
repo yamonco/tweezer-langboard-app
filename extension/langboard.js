@@ -7,39 +7,44 @@ const uidPattern = /^[A-Za-z0-9]{11}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Mirrors the Langboard app key bounds.
 const appKeyPattern = /^[a-z][a-z0-9_-]{0,31}$/;
-const appName = "Tweezer";
-export const appVersion = "0.5.1";
+const cardTypePattern = /^[a-z][a-z0-9_-]{0,63}$/;
+// How this client names itself to the host: the MCP client information and
+// the OAuth dynamic registration. The app in charge sets it once; a client
+// that never does is registered under a neutral name.
+let clientIdentity = Object.freeze({ name: "Langboard app", version: "0.0.0" });
 const oauthPath = "/mcp/oauth";
 // Mirrors the Langboard replace_card_description input bound.
 const descriptionLimit = 32000;
 const noteLimit = 4000;
+// The app endpoints accept a longer body than the native tool does.
+export const appDescriptionLimit = 100000;
+// Mirrors the Langboard app attachment file-key bound.
+export const appFileKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// A description revision, as get_card_bundle and the app endpoints carry it.
+const revisionPattern = /^[0-9a-fA-F]{64}$/;
+// The app connection credential the host issues: "lbac_" and 43 more
+// printable characters, 48 in total.
+const appTokenPattern = /^lbac_[!-~]{43}$/;
+const isoDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const appSubmissionKinds = new Set(["members", "users"]);
 // The server rejects plain ValueError messages (mask_error_details), so size
 // rejections are recognized from every wording the transport may surface.
 const sizeRejectionPattern = /413|too\s*large|exceeds|max(?:imum)?[^.;]{0,40}bytes|message length|request entity too large/i;
 const typeRejectionPattern = /unsupported\s+(type|format|media|file)|media\s*type|mime(?:\s*type)?|file\s*type|format\s+is\s+not\s+supported|invalid\s+file/i;
-export const TWEEZER_CARD_PRESENTATION = Object.freeze({
-  version: 1,
-  key: "app.tweezer.element_feedback",
-  axis: "type",
-  name: "Tweezer feedback",
-  description: "Feedback captured from a selected page element by Tweezer.",
-  icon: "🟣",
-});
-
 export function isNativeUid(value) {
   return uidPattern.test(value ?? "");
 }
 
 /**
- * Display identity of a Tweezer card. Langboard only accepts a presentation
- * key under the installed app's own key, so the marker follows the app key the
- * connection reports instead of a name baked into the extension.
+ * Name this client to the host before the first sign-in. The host shows the
+ * name on its consent page; nothing else depends on it.
  */
-export function cardPresentation(appKey = "tweezer") {
-  if (appKeyPattern.test(appKey ?? "") === false) {
-    throw new LangboardError("The app connection reported an invalid app key.", { code: "invalid_connection" });
+export function identifyClient(name, version) {
+  if (typeof name !== "string" || !name.trim() || name.length > 80 || typeof version !== "string" || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
+    throw new LangboardError("A client name and a major.minor.patch version are required.", { code: "invalid_client" });
   }
-  return { ...TWEEZER_CARD_PRESENTATION, key: `app.${appKey}.element_feedback` };
+  clientIdentity = Object.freeze({ name: name.trim(), version });
+  return clientIdentity;
 }
 
 export class LangboardError extends Error {
@@ -100,117 +105,6 @@ export function oauthScope(metadata) {
   return [...new Set([...scopes, ...offline])].join(" ");
 }
 
-const elementLines = (selection) => {
-  const lines = [];
-  const pageUrl = selection.url || selection.page || "";
-  if (pageUrl) lines.push(`- **페이지**: ${pageUrl}`);
-  if (selection.page_title) lines.push(`- **문서 제목**: ${selection.page_title}`);
-  if (selection.selector) lines.push(`- **CSS 선택자**: \`${selection.selector}\``);
-  else if (selection.tag && selection.tag !== "page" && selection.tag !== "region") lines.push(`- **요소**: \`${selection.tag}\``);
-  if (selection.rect && Number.isFinite(selection.rect.width) && Number.isFinite(selection.rect.height)) {
-    const w = Math.round(selection.rect.width);
-    const h = Math.round(selection.rect.height);
-    const x = Math.round(selection.rect.x ?? 0);
-    const y = Math.round(selection.rect.y ?? 0);
-    lines.push(`- **위치 / 크기**: (${x}, ${y}) · ${w}×${h}px`);
-  }
-  if (selection.viewport && Number.isFinite(selection.viewport.width) && Number.isFinite(selection.viewport.height)) {
-    lines.push(`- **뷰포트**: ${Math.round(selection.viewport.width)}×${Math.round(selection.viewport.height)}px`);
-  }
-  return lines;
-};
-
-const quote = (text) => text.split("\n").map((line) => line.trim() ? `> ${line}` : ">").join("\n\n");
-
-const environmentLines = (environment) => {
-  if (!environment || typeof environment !== "object") return [];
-  const viewport = environment.viewport;
-  const viewportText = viewport && typeof viewport === "object" && Number.isFinite(viewport.width) && Number.isFinite(viewport.height)
-    ? `${Math.round(viewport.width)}×${Math.round(viewport.height)}px`
-    : String(viewport ?? "").trim();
-  return [
-    ["브라우저", environment.browser],
-    ["플랫폼", environment.platform],
-    ["화면", viewportText],
-    ["언어", environment.language],
-  ]
-    .filter(([, value]) => typeof value === "string" && value.trim())
-    .map(([label, value]) => `- **${label}**: ${value.trim()}`);
-};
-
-// A body image is a reference to a file the card already holds, so it needs
-// the address Langboard returned for that file. Only a plain address is
-// written: whitespace, parentheses and angle brackets would end a Markdown
-// link destination early.
-const imageLine = (attachment, sources, alt) => {
-  const url = sources instanceof Map ? sources.get(attachment) : sources?.[attachment];
-  return typeof attachment === "string" && typeof url === "string" && /^(https?:\/\/|\/)[^\s()<>]+$/.test(url)
-    ? `![${alt}](${url})`
-    : "";
-};
-
-/**
- * Describe a card built from a payload: one section per picked element, in the
- * order the items are attached, each with its comment and attachment name.
- * `sources` maps an attachment name to the file address Langboard returned;
- * every file it knows is shown in the body as an image.
- */
-export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], sources = null } = {}) {
-  const parts = [];
-  const trimmed = String(feedback ?? "").trim();
-  if (trimmed) {
-    parts.push(trimmed);
-  }
-  if (Array.isArray(items) && items.length > 0) {
-    const blocks = items.map(({ selection = {}, comment = "", attachment = "" } = {}, index) => {
-      const preview = String(selection.text ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
-      const named = { page: "현재 화면", region: "드래그해서 고른 영역" }[selection.tag];
-      const title = named ?? `\`<${selection.tag ?? "요소"}>\`${preview ? ` ${preview}` : ""}`;
-      const note = String(comment ?? "").trim();
-      return [
-        `#### ${index + 1}. ${title}`,
-        note ? quote(note) : "> _의견 없음_",
-        ...elementLines(selection),
-        ...(attachment ? [`- **첨부**: \`${attachment}\``] : []),
-        imageLine(attachment, sources, `${index + 1}번 사진`),
-      ].filter(Boolean).join("\n\n");
-    });
-    parts.push([`### 선택한 요소 ${items.length}개`, ...blocks].join("\n\n"));
-  }
-  if (Array.isArray(overview) && overview.length) {
-    const shots = overview
-      .map(({ kind, attachment } = {}) => imageLine(attachment, sources, kind === "viewport" ? "현재 화면" : "전체 화면"))
-      .filter(Boolean);
-    if (shots.length) parts.push(["### 전체 화면", ...shots].join("\n\n"));
-  }
-  if (recording && Number.isFinite(recording.duration_ms)) {
-    const seconds = (recording.duration_ms / 1000).toFixed(1);
-    parts.push([
-      "### 화면 녹화",
-      `- **형식**: \`video/webm\` · ${seconds}초`,
-      ...(recording.attachment ? [`- **첨부**: \`${recording.attachment}\``] : []),
-      imageLine(recording.storyboard, sources, "영상 갈피"),
-    ].filter(Boolean).join("\n\n"));
-  }
-  if (Array.isArray(actions) && actions.length > 0) {
-    const recent = actions.slice(-25).map((item) => {
-      const time = item.at ? String(item.at).slice(11, 19) : "";
-      // Presence, not truthiness: typed values such as false or 0 still render.
-      const typed = item.payload === undefined || item.payload === null ? "" : `"${String(item.payload).slice(0, 60)}"`;
-      const detail = [item.tag ? `<${item.tag}>` : "", item.name || "", typed]
-        .filter(Boolean)
-        .join(" ");
-      return `- \`${time}\` **${item.type || "event"}**${detail ? ` — ${detail}` : ""}`;
-    });
-    parts.push(["### 사용자 흐름 로그", ...recent].join("\n"));
-  }
-  const environment = environmentLines(env);
-  if (environment.length > 0) {
-    parts.push(["### 환경", ...environment].join("\n"));
-  }
-  return parts.join("\n\n").trim() || "Tweezer에서 캡처한 피드백입니다.";
-}
-
 async function request(url, { timeout = 20000, ...options } = {}) {
   let response;
   try {
@@ -256,6 +150,16 @@ function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
+// The bytes an attachment may arrive as, ready for hashing and the multipart body.
+async function attachmentBytes(fileData) {
+  if (fileData instanceof Blob) return new Uint8Array(await fileData.arrayBuffer());
+  if (fileData instanceof ArrayBuffer) return new Uint8Array(fileData);
+  if (fileData instanceof Uint8Array) return fileData;
+  throw new LangboardError("Attachment bytes are required.", { code: "invalid_attachment" });
+}
+
+const toHex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
 function requireUid(value, label) {
   if (!isNativeUid(value)) throw new LangboardError(`${label} must be a native 11-character UID.`, { code: "invalid_uid" });
   return value;
@@ -264,6 +168,75 @@ function requireUid(value, label) {
 function validateBoards(result) {
   if (!Array.isArray(result?.projects)) throw new LangboardError("Langboard did not return your boards.", { code: "invalid_boards" });
   return result.projects.filter((item) => isNativeUid(item?.uid) && typeof item.title === "string");
+}
+
+// The MCP surface names a tool the host does not have with the JSON-RPC
+// method/params codes or a "not found" message, either in the transport error
+// or in the tool's own error text (which `call` keeps in `detail`).
+const unknownTool = (error) => {
+  const code = Number(error?.code);
+  return code === -32601 || code === -32602
+    || /not found|unknown tool|unknown method/i.test(`${error?.message ?? ""} ${error?.detail ?? ""}`);
+};
+
+// One board of an app connection, exactly as the tool answered it after
+// validation: the boards where the app may create cards for this account.
+const appBoardOf = (value) => {
+  if (!isNativeUid(value?.uid) || typeof value.title !== "string" || !appSubmissionKinds.has(value.submission_scope)
+      || !Array.isArray(value.card_types) || !value.card_types.every((kind) => typeof kind === "string" && kind)
+      || !Array.isArray(value.resource_types) || !value.resource_types.every((kind) => typeof kind === "string" && kind)
+      || !Array.isArray(value.resources)) {
+    return null;
+  }
+  const resources = value.resources.map((entry) => Object.freeze({
+    uid: entry?.uid,
+    type: entry?.type,
+    external_id: entry?.external_id,
+  }));
+  if (resources.some((entry) => !isNativeUid(entry.uid) || typeof entry.type !== "string" || !entry.type
+      || typeof entry.external_id !== "string")) {
+    return null;
+  }
+  return Object.freeze({
+    uid: value.uid,
+    title: value.title,
+    submission_scope: value.submission_scope,
+    card_types: Object.freeze([...value.card_types]),
+    resource_types: Object.freeze([...value.resource_types]),
+    resources: Object.freeze(resources),
+  });
+};
+
+/**
+ * Validate the `connect_app` answer into the one value that carries the app
+ * connection. The credential lives only here: the SDK keeps no state for it,
+ * and a refresh is simply another `connectApp` call.
+ */
+function appSessionOf(result) {
+  const { app, connection, credential, boards } = result ?? {};
+  const expiresAt = Date.parse(credential?.expires_at ?? "");
+  if (typeof app?.key !== "string" || appKeyPattern.test(app.key) === false
+      || typeof app?.name !== "string" || !app.name || typeof app?.version !== "string" || !app.version
+      || !isNativeUid(connection?.uid) || connection?.state !== "connected"
+      || appTokenPattern.test(credential?.token ?? "") === false
+      || typeof credential?.expires_at !== "string" || isoDateTimePattern.test(credential.expires_at) === false
+      || Number.isNaN(expiresAt)
+      || !Array.isArray(boards)) {
+    throw new LangboardError("Langboard returned an invalid app connection.", { code: "invalid_connection" });
+  }
+  const listed = boards.map(appBoardOf);
+  if (listed.some((board) => board === null)) {
+    throw new LangboardError("Langboard returned an invalid app connection.", { code: "invalid_connection" });
+  }
+  return Object.freeze({
+    appKey: app.key,
+    appName: app.name,
+    appVersion: app.version,
+    connectionUid: connection.uid,
+    token: credential.token,
+    expiresAt,
+    boards: Object.freeze(listed),
+  });
 }
 
 // Every connected MCP client belongs to one session. A tool call that meets an
@@ -287,7 +260,7 @@ const httpStatus = (error) => {
 
 async function connectMcpClient(origin, accessToken) {
   const base = origin + oauthPath;
-  const client = new Client({ name: appName, version: appVersion });
+  const client = new Client({ name: clientIdentity.name, version: clientIdentity.version });
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(base + "/stream"), {
       requestInit: { credentials: "omit", redirect: "error", headers: { Authorization: `Bearer ${accessToken}` } },
@@ -374,7 +347,7 @@ export async function connectLangboard(origin) {
   const grantTypes = ["authorization_code", ...(supportsRefresh(metadata) ? ["refresh_token"] : [])];
   const registration = await request(metadata.registration_endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_name: appName, redirect_uris: [redirect], token_endpoint_auth_method: "none",
+    body: JSON.stringify({ client_name: clientIdentity.name, redirect_uris: [redirect], token_endpoint_auth_method: "none",
       grant_types: grantTypes, response_types: ["code"], scope }),
   });
   if (typeof registration.client_id !== "string" || !registration.client_id) throw new LangboardError("OAuth client registration failed.", { code: "oauth_registration" });
@@ -555,7 +528,7 @@ async function readCardDescription(client, board, card) {
 }
 
 // Mirrors the Langboard public card metadata bounds, and its refusal of
-// reserved and secret-like keys: Tweezer's own keys are all `tweezer.*`.
+// reserved and secret-like keys: an app's own keys share one prefix.
 const metadataKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const metadataValueLimit = 4000;
 const reservedMetadataPrefixes = ["__", "system.", "system_", "system-", "_system", "internal.", "internal_", "internal-", "private.", "private_", "private-"];
@@ -605,12 +578,22 @@ async function readableDescription(client, board, card) {
 }
 
 /**
+ * The dated block a follow-up note appends to a card body, under the heading
+ * the calling app chooses — the one format the native write and the app
+ * write both use.
+ */
+export function noteBlock(note, heading, at = new Date()) {
+  return `\n\n${heading} (${at.toISOString().slice(0, 10)})\n\n${note}`;
+}
+
+/**
  * Browser-side Langboard SDK facade.
  *
  * Supports both zero-friction direct MCP card creation (using the user's OAuth
- * session) and app-connection card creation (using an explicit app connection
- * credential and approved site resource). No mutation is retried blindly after
- * an unknown response; callers reconcile by identity.
+ * session) and app-connection card creation (using the app connection a
+ * `connectApp` call on this session returns, or any connection credential the
+ * caller holds). No mutation is retried blindly after an unknown response;
+ * callers reconcile by identity.
  */
 export class LangboardSession {
   constructor(origin, client, accessToken, expiresAt = null, { refreshToken = "", clientId = "" } = {}) {
@@ -754,6 +737,30 @@ export class LangboardSession {
     return { card_uid: cardUid, created: result?.created !== false };
   }
 
+  /**
+   * Open the app connection on this signed-in session: the native
+   * `connect_app` tool needs no board approval and answers the app's own
+   * credential plus exactly the boards where the app may create cards for
+   * this account. A host without the tool is "unsupported", so the caller
+   * can fall back to the plain native flow. The credential is never stored
+   * here; calling this again is the whole refresh.
+   */
+  async connectApp(appKey) {
+    if (appKeyPattern.test(appKey ?? "") === false) {
+      throw new LangboardError("An app key of at most 32 lowercase letters, digits, '_' or '-' is required.", { code: "invalid_app_key" });
+    }
+    let result;
+    try {
+      result = await call(this.client, "connect_app", { app_key: appKey });
+    } catch (error) {
+      if (unknownTool(error)) {
+        throw new LangboardError("This Langboard host does not offer app connections.", { code: "unsupported", cause: error });
+      }
+      throw error;
+    }
+    return appSessionOf(result);
+  }
+
   // The identity behind a connection credential; it also says which app key the
   // host installed, which the card's presentation key has to follow.
   async appIdentity(connectionCredential) {
@@ -777,26 +784,39 @@ export class LangboardSession {
   }
 
   /**
-   * An app-owned card. The host accepts the presentation key only under the
-   * installed app's own key, so the identity is read from the credential first.
+   * An app-owned card. The app names its own card type and, where its
+   * declaration allows presentation, the display identity whose key stays
+   * under the installed app's key. The resource is named either by its own
+   * UID or — on a board open to every signed-in account — by its identity,
+   * never both.
    */
   async createAppCard(connectionCredential, board, issue) {
     requireUid(board, "Board");
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
     if (!issue || typeof issue !== "object") throw new LangboardError("Card input is required.", { code: "invalid_card" });
-    requireUid(issue.resource_uid, "Resource");
-    if (typeof issue.external_id !== "string" || !issue.external_id || issue.external_id.length > 200) throw new LangboardError("A stable external card identity is required.", { code: "invalid_card" });
+    const byUid = issue.resourceUid !== undefined && issue.resourceUid !== null;
+    const byIdentity = issue.resourceType !== undefined && issue.resourceType !== null
+      || issue.externalResourceId !== undefined && issue.externalResourceId !== null;
+    if (byUid === byIdentity) throw new LangboardError("Name the resource by its UID or by its site identity, not both and not neither.", { code: "invalid_card" });
+    if (byUid) requireUid(issue.resourceUid, "Resource");
+    else if (typeof issue.resourceType !== "string" || !issue.resourceType
+        || typeof issue.externalResourceId !== "string" || !issue.externalResourceId) {
+      throw new LangboardError("A resource type and its external identity are required.", { code: "invalid_card" });
+    }
+    if (typeof issue.externalId !== "string" || !issue.externalId || issue.externalId.length > 200) throw new LangboardError("A stable external card identity is required.", { code: "invalid_card" });
     if (typeof issue.title !== "string" || !issue.title.trim() || issue.title.length > 200) throw new LangboardError("A card title is required.", { code: "invalid_card" });
-    const { app_key: appKey } = await this.appIdentity(connectionCredential);
+    if (typeof issue.cardType !== "string" || cardTypePattern.test(issue.cardType) === false) {
+      throw new LangboardError("A card type the app declared is required.", { code: "invalid_card" });
+    }
     const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/cards`, connectionCredential, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        resource_uid: issue.resource_uid,
-        external_id: issue.external_id,
+        ...(byUid ? { resource_uid: issue.resourceUid } : { resource_type: issue.resourceType, external_resource_id: issue.externalResourceId }),
+        external_id: issue.externalId,
         title: issue.title,
         description: issue.description,
-        card_type: "element_feedback",
-        presentation: cardPresentation(appKey),
+        card_type: issue.cardType,
+        ...(issue.presentation ? { presentation: issue.presentation } : {}),
       }),
     });
     if (!isNativeUid(result?.card_uid) || typeof result.created !== "boolean") {
@@ -811,6 +831,63 @@ export class LangboardSession {
     if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 16000) throw new LangboardError("Invalid card read window.", { code: "invalid_page" });
     return appRequest(`${this.origin}/apps/v1/boards/${board}/cards/${card}?offset=${offset}&limit=${limit}`, connectionCredential);
+  }
+
+  /**
+   * App attachment upload. The file key is the caller's stable identity: the
+   * same key with identical bytes replays (`created: false`) instead of
+   * storing a second copy, different bytes are refused, and the receipt
+   * carries the stored file's address where the host keeps one — the same
+   * value a native upload returns as `url`.
+   */
+  async uploadAppCardAttachment(connectionCredential, board, card, fileKey, fileData, filename) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    if (typeof fileKey !== "string" || appFileKeyPattern.test(fileKey) === false) {
+      throw new LangboardError("An attachment file key of at most 128 ASCII letters, digits or '.:_-' is required.", { code: "invalid_attachment" });
+    }
+    if (typeof filename !== "string" || !filename) throw new LangboardError("An attachment filename is required.", { code: "invalid_attachment" });
+    const bytes = await attachmentBytes(fileData);
+    const sha256 = toHex(await crypto.subtle.digest("SHA-256", bytes));
+    const form = new FormData();
+    form.append("attachment", new Blob([bytes], { type: "application/octet-stream" }), filename);
+    form.append("sha256", sha256);
+    form.append("byte_size", String(bytes.byteLength));
+    const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/cards/${card}/attachments/${fileKey}`, connectionCredential, {
+      method: "POST", body: form,
+    });
+    if (typeof result?.created !== "boolean" || !isNativeUid(result?.receipt?.attachment_uid) || result.receipt.file_key !== fileKey) {
+      throw new LangboardError("Attachment receipt was unavailable. The identical retry replays instead of storing a second copy.", { code: "unknown_mutation" });
+    }
+    return result;
+  }
+
+  /**
+   * Replace the whole app card body against the revision just read, or
+   * without a revision where the caller holds none. A stale revision comes
+   * back as HTTP 409; the caller reads again and compares once.
+   */
+  async replaceAppCardDescription(connectionCredential, board, card, description, expectedRevision) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    const text = String(description ?? "");
+    if (!text || text.length > appDescriptionLimit) {
+      throw new LangboardError(`A card description between 1 and ${appDescriptionLimit} characters is required.`, { code: "description_too_long" });
+    }
+    if (expectedRevision !== undefined && revisionPattern.test(expectedRevision) === false) {
+      throw new LangboardError("A description revision is 64 hexadecimal characters.", { code: "invalid_revision" });
+    }
+    const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/cards/${card}/description`, connectionCredential, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description: text, ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}) }),
+    });
+    if (!isNativeUid(result?.card_uid) || typeof result.revision !== "string" || revisionPattern.test(result.revision) === false
+        || typeof result.changed !== "boolean") {
+      throw new LangboardError("Description receipt was unavailable. Reading the card tells whether the body was written.", { code: "unknown_mutation" });
+    }
+    return result;
   }
 
   /**
@@ -849,13 +926,13 @@ export class LangboardSession {
   }
 
   /**
-   * Append a dated "추가 설명" block to a card description. Langboard has no
-   * append action; the note goes through revision-bound full replacement, so
-   * the current body is read back first and the write carries the reviewed
+   * Append a dated block under `heading` to a card description. Langboard has
+   * no append action; the note goes through revision-bound full replacement,
+   * so the current body is read back first and the write carries the reviewed
    * revision. A lost race surfaces as "conflict"; the caller decides whether
    * to read and retry.
    */
-  async appendCardNote(board, card, note) {
+  async appendCardNote(board, card, note, heading = "## Note") {
     requireUid(board, "Board");
     requireUid(card, "Card");
     const text = String(note ?? "").trim();
@@ -863,7 +940,7 @@ export class LangboardSession {
       throw new LangboardError("A note between 1 and 4000 characters is required.", { code: "invalid_note" });
     }
     const current = await readableDescription(this.client, board, card);
-    const block = `\n\n## 추가 설명 (${new Date().toISOString().slice(0, 10)})\n\n${text}`;
+    const block = noteBlock(text, heading);
     if (current.content.length + block.length > descriptionLimit) {
       throw new LangboardError("Appending would exceed the server's 32000-character card description limit.", { code: "description_too_long" });
     }
@@ -873,7 +950,7 @@ export class LangboardSession {
   /**
    * Write the card's own metadata, one entry per call. Langboard's public
    * metadata is the contract for external clients: reserved and secret-like
-   * keys are refused there, so a key is only ever `tweezer.*`. Entries are
+   * keys are refused there, so a key keeps the app's own prefix. Entries are
    * saved in parallel and the whole set is written again on a retry, which
    * is an update of the same keys.
    */
