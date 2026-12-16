@@ -43,9 +43,9 @@ unpacked/QA build resolves to the same ID and setup links (built from
 2. Read the installed ID on that page and record the actual value. Do not copy a
    stale QA ID into the OAuth configuration.
 3. Configure the Langboard QA host for the installed ID using the settings below.
-   Install the Tweezer catalog package on that host. Grant the app on a QA board,
-   map Backlog, select an approved site resource and obtain an authorized Tweezer
-   connection credential from the board administrator.
+   Install the Tweezer catalog package on that host. On a QA board, grant the
+   app its capabilities and turn on submissions from any signed-in account. The
+   extension then needs no credential and no site selection.
 
 ## Configure Langboard and OAuth
 
@@ -73,10 +73,11 @@ native OAuth public client. The upstream callback belongs to the dedicated
 identity provider client. Keep its secret and the Langboard OAuth signing key in
 the host's secret store. See [Chrome identity](https://developer.chrome.com/docs/extensions/reference/api/identity).
 
-The site grant and connection credential authorize app-card creation on the
-selected board. The signed-in person's Langboard account needs card update
-permission to attach screenshots to the created card. Do not publish or share
-connection credentials.
+The board's grant to the app, opened to every signed-in account, authorizes
+app-card creation there: each person receives a short-lived connection
+credential from `connect_app` at sign-in. A board that keeps submissions closed
+still needs the account's own rights, card update included. Do not publish or
+share connection credentials.
 
 ## Publish through the LangBoard official catalog
 
@@ -171,7 +172,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | Symptom | Check |
 | --- | --- |
 | Login opens but no boards appear | Confirm API origin, native OAuth readiness, account membership and board visibility. |
-| Board appears but site list is empty | Confirm board grant, approved `site` resource and connection credential. |
+| No app board is listed | Confirm the app is installed, granted on the board, and opened to every signed-in account. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
