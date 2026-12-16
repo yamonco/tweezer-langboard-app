@@ -8,6 +8,9 @@ Listing language 한국어, category 워크플로 및 계획. The store package 
 existing ID). Only claim what the code does; see the facts in
 [security](security.md).
 
+Submitted for review on 2026-12-16 with the test instructions of section 7,
+set to publish by itself once the review passes; until then 0.4.0 stays live.
+
 ## 1. Summary (manifest description, max 132 characters)
 
 Korean (70 chars):
