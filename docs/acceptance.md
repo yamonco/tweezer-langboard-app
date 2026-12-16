@@ -4,7 +4,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 
 ## Complete in this repository
 
-- Langboard package declaration schema 2 with `panels.render`, `cards.create`, `cards.read`, and `resources.read`.
+- Langboard package declaration schema 2 with `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write`, and `resources.read`.
 - Shared `cards.presentation` capability with `card.presentation.v1` and the `app.tweezer.element_feedback` identity marker.
 - Explicit `card_lifecycle` policy for element feedback cards.
 - Deterministic package build and public-data scan.
@@ -39,6 +39,7 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - The sign-in is kept: after Chrome is quit and started again the panel reconnects without a login prompt; an access token the host has lost is renewed once and the call goes through; two panel windows never spend one refresh token twice; 로그아웃 sends the revocation request and clears the device copy whether or not the host accepts it (the production host currently answers 400 to a public client — see `docs/security.md`).
 - Picking survives an update and a tab change (checked in a real side panel on 2026-12-15): a page that was being picked when the extension was updated gives the person's next click to the page, and once Tweezer is invoked on it again picking works there without reloading it; a web page Tweezer has not been invoked on yet gets "이 페이지는 아직 읽을 수 없어요" with the toolbar icon as the one thing to press, the page keeps the clicks meant for it meanwhile, and the press continues the picking without a second press; Chrome's own pages get "이 페이지는 고를 수 없어요".
 - The whole run a reviewer makes was taken in a real side panel against a local Langboard stand-in: sign-in through Chrome's own sign-in window, one element picked, 보내기 and its confirmation, "보냈어요!", and a card on the stand-in with three attachments, eight `tweezer.*` metadata entries and images in its body.
+- The same run on an app board was taken in a real side panel on 2026-12-16, against a stand-in with `connect_app` and the app endpoints: after the sign-in the picker listed the app's board first and the account's own board after it; on the app board the panel called `connect_app`, created the card by its site identity with the `app.tweezer.element_feedback` presentation, uploaded three files by file key, read the card and replaced its body, and nothing created, uploaded or edited the card through the native tools; on the account's own board the same panel kept the native flow; the panel holds no credential field and reported no error.
 - The card body shows every file as an image (each pick's crop, both overview shots, the recording storyboard) at the file address the upload returned, and the card's own metadata holds `tweezer.pick.N` with the selector, position and size of each pick.
 - While sending, the panel shows only the sending picture with the real progress of its three steps; right after sending only the result card is on screen until "새 문의하기".
 - A failed finishing write leaves the result card with "다시 넣기", and the retry sends no file again and edits nothing that is already on the card.
