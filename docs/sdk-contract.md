@@ -20,7 +20,11 @@ The consent page carries a consent form (`Allow Access` / `Deny`) and a native s
 
 A host decides who may open a native session, and board and card rights are then checked separately, per operation. Checked against production on 2026-12-16: an active account that is not among the host's own people signs in and its first request succeeds. Such an account must approve each board for the client connection before `get_projects` lists it: until then the list is empty and a call that names the board is refused with `Explicit current board consent required`; after the approval the board is listed. The approval is the person's own step on the host's web page, once per connection, so a new installation or another device takes it again, and nothing in Tweezer can grant it. Until it is done the panel says that there is no board to send to.
 
-A column that holds no card yet must still be listed by `get_project_identity` for such an account; otherwise `create_card` has no column to target. Production withheld card-less columns from such an account on 2026-12-16.
+A column that holds no card yet must still be listed by `get_project_identity` for such an account; otherwise `create_card` has no column to target. Production withheld card-less columns from such an account on 2026-12-16 until LangBoard corrected the column query. Checked again the same day, after that correction was deployed, the column is listed.
+
+The board's own role matters as much as the approval. Checked against production on 2026-12-16 with an account that is not an employee: with `read` and `card_write` on the board it creates a card, but `upload_card_attachment` answers `Insufficient permissions` until the role also carries `card_update`, which the body replacement, the public metadata write and the archival need as well. Consent to change a board does not lend a permission the board's role does not give. A board that is to receive Tweezer's cards therefore grants its people `card_update` next to `card_write`.
+
+The whole flow was run on production on 2026-12-16 by that account through this SDK's own code: `create_card` with a `request_uuid`, the attachment upload with its address, the revision-bound body replacement, seven public metadata entries, the read-back of all three, `read_card_images`, a renewal, and a second sign-in whose new connection needed an approval of its own. Deleting a card, adding a column and reading another board were refused.
 
 ### Sign-in that outlives Chrome
 

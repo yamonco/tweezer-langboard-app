@@ -138,21 +138,24 @@ The permission justifications on that tab must follow the code, not an earlier v
 
 ## 7. Test instructions (dashboard → 액세스 → 테스트 안내)
 
-The dashboard holds three fields there: 사용자 이름 (100 characters), 비밀번호 (100 characters) and 추가 안내 (500 characters). Google's own text on that page asks for the test account's credentials and steps whenever sign-in is needed, and says the details stay confidential and are used only for review. On 2026-12-15 the two credential fields were empty and the instructions told reviewers to ask for an account by e-mail, which leaves the pick-comment-send flow untested. The credentials are typed into the dashboard and never written into this repository.
+The dashboard holds three fields there: 사용자 이름 (100 characters), 비밀번호 (100 characters) and 추가 안내 (500 characters). Google's own text on that page asks for the test account's credentials and steps whenever sign-in is needed, and says the details stay confidential and are used only for review. Saved on 2026-12-16 with the reviewer account and the steps below. The credentials are typed into the dashboard and never written into this repository.
 
 The account is a sign-in made for reviewers, not anybody's working account:
 
-- an e-mail/password sign-in, because the LangBoard consent page offers "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in. That sign-in sent the browser straight back to the panel in a browser with no LangBoard session (checked on 2026-12-16); the consent page also carries an "Allow Access" form, so the steps say "if shown" (docs/sdk-contract.md);
-- a member of one board created for review, named `Tweezer review` in the instructions below, allowed to create cards and attach files there, with no administrator role and no access to any other board;
+- an e-mail/password sign-in, because the LangBoard consent page offers "Sign in with Email & Password" — no account that is SSO-only, no second factor, no mail confirmation at sign-in. That sign-in sent the browser straight back to the panel in a browser with no LangBoard session (checked on 2026-12-16); the consent page also carries an "Allow Access" form, which none of the runs needed (docs/sdk-contract.md);
+- not an employee of the server: LangBoard classifies it as `external`. Such an account signs in and calls tools like any other, but each board has to be approved for the client connection on LangBoard's web page before `get_projects` lists it, once per connection. Nothing in the extension can grant that, so the steps send the reviewer to that page once (docs/sdk-contract.md);
+- a member of one board created for review, named `Tweezer review` in the instructions below, with `read`, `card_write` and `card_update` there — the upload, the body replacement, the metadata write and the archival all need `card_update` — and no administrator role and no access to any other board;
 - kept for as long as the item is listed, because every later update is reviewed again.
 
-추가 안내 (499 characters):
+The steps were run on production on 2026-12-16 by that account through the extension's own SDK code: sign-in, no board before the approval, the board after it, a card with a picture, the replaced body, the metadata, the read-back, a renewal, and a second sign-in. The panel's labels are Korean only, and LangBoard's web page is shown in the viewer's language, so the steps give the web labels in English and in Korean. The connection chooser lists the account's connections oldest first and the reviewer's own is the newest, hence "the last connection".
+
+추가 안내 (494 characters):
 
 > Use the LangBoard username and password above.
-> 1. Open any https page (e.g. https://example.com) and click the Tweezer toolbar icon (under the puzzle menu if not pinned).
-> 2. In the side panel keep the default server and click "Langboard로 로그인".
-> 3. Sign-in window: enter the username and password, click "Sign in with Email & Password", then "Allow Access" if shown.
-> 4. Panel: choose board "Tweezer review", click "고치고 싶은 곳 고르기", click any page element, then "보내기" twice. A card appears on that board.
+> 1. Open https://example.com, click the Tweezer icon (or the puzzle menu).
+> 2. Panel: "Langboard로 로그인", then "Sign in with Email & Password". No boards yet: expected.
+> 3. Open https://langboard.yamon.io/board/73JphWnD39g, sign in with it, click "Langboard MCP", pick the last connection, tick both boxes, click "Save board access". Korean: "랭보드 MCP", "보드 접근 승인 저장".
+> 4. Reopen the panel: "고치고 싶은 곳 고르기", click any element, "보내기" twice. A card appears.
 
 ## 8. Reviewer notes (paste into "Notes for reviewers", English)
 
@@ -165,7 +168,7 @@ Testable without an account:
 - The context menu entry and the Ctrl/Cmd+Shift+Y shortcut open the panel; no network request is made to any page content.
 - Verify no background activity: no scheduled capture, no requests to third parties, no analytics (inspect the service worker and network traffic).
 
-For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required; the reviewer account under 액세스 → 테스트 안내 is a member of the board "Tweezer review" on the publisher's server. After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
+For the full flow (pick → comment → confirm → card), an account on a LangBoard server is required; the reviewer account under 액세스 → 테스트 안내 is a member of the board "Tweezer review" on the publisher's server. That board has to be approved once for the reviewer's own connection on LangBoard's web page; 테스트 안내 gives the steps. After sign-in, picking works on any http/https page; the confirmation sheet lists every attachment before sending, and the created card is visible in the connected board.
 
 Voice: the first press of a microphone button shows "마이크 허용하기" instead of starting — Chrome never displays its microphone prompt inside a side panel. Pressing it opens a tab with Chrome's own permission prompt; after Allow, the tab closes and dictation starts in the panel with a live level meter. Deny the prompt to see the plain-language instruction instead.
 
