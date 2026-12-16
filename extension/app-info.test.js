@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation } from "./app-info.js";
+import { APP_CAPABILITIES, APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation } from "./app-info.js";
+
+test("the app package declares every capability a board must grant for one report", () => {
+  // The package is what the administrator approves; the panel asks a board for no more than that.
+  const { capabilities } = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")).declaration;
+  for (const capability of APP_CAPABILITIES) assert.equal(capabilities.includes(capability), true, capability);
+  // The card's own display identity and its evidence are part of what a report sends.
+  assert.equal(APP_CAPABILITIES.includes("cards.presentation"), true);
+  assert.equal(APP_CAPABILITIES.includes("attachments.write"), true);
+});
 
 test("Tweezer cards use the shared Langboard presentation contract", () => {
   assert.deepEqual(elementFeedbackPresentation(), {

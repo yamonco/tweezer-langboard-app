@@ -12,8 +12,8 @@ import {
   noteBlock,
   reconnectSdk,
 } from "./langboard.js";
-import { APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation, NOTE_HEADING } from "./app-info.js";
-import { appBoardUnavailable, appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
+import { APP_CAPABILITIES, APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation, NOTE_HEADING } from "./app-info.js";
+import { appBoardSupported, appBoardUnavailable, appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
 import { QUICK_PHRASES, STEPS, currentStep, friendlyError, suggestTitle } from "./friendly.js";
 import { mountSteps } from "./steps.js";
 import { mountChips } from "./chips.js";
@@ -315,6 +315,15 @@ function isAppBoard(boardUid) {
   return Boolean(appSession?.boards.some((entry) => entry.uid === boardUid));
 }
 
+// Of the boards the connection names, the ones that grant the app everything
+// one report needs. A board that grants less would take the card and then
+// refuse its files, so it is left out here: it stays listed only where the
+// account's own boards name it, and the direct flow carries the report.
+function supportedAppSession(app) {
+  const boards = (app?.boards ?? []).filter((entry) => appBoardSupported(entry, APP_CAPABILITIES));
+  return boards.length && app ? Object.freeze({ ...app, boards: Object.freeze(boards) }) : null;
+}
+
 const isAppMode = () => isAppBoard(board.value);
 
 // --- Connected / logged-out views -------------------------------------------------------------
@@ -491,13 +500,14 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   } catch {
     app = null;
   }
-  const appBoards = app?.boards ?? [];
+  const supported = supportedAppSession(app);
+  const appBoards = supported?.boards ?? [];
   if (draft && ![...appBoards, ...projects].some((item) => item.uid === draft.board)) {
     throw new Error("이 문의를 이어서 보내려면 같은 게시판을 볼 수 있는 계정이 필요해요.");
   }
   await session?.close().catch(() => {});
   session = nextSession;
-  appSession = appBoards.length ? app : null;
+  appSession = supported;
   origin = target;
   learnedUiOrigin = "";
   // The registry keeps ui/help beside the origin; the active key stays a bare origin string.
@@ -521,7 +531,7 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
     // The connect_app answer names the real gap: without it, only the
     // administrator knows why no board is listed.
     report(app
-      ? "보낼 보드가 없습니다. 관리자가 보드에 Tweezer 앱을 연결했는지 확인해 주세요."
+      ? "보낼 보드가 없습니다. 관리자가 보드에 Tweezer 앱을 연결하고 권한을 모두 허용했는지 확인해 주세요."
       : "보낼 수 있는 게시판이 없어요. 관리자에게 확인해 주세요.");
   } else if (restored) {
     report("로그인을 되찾았어요. 하던 작업을 이어갈 수 있어요.");
@@ -1077,7 +1087,10 @@ async function withAppCredential(run) {
     return await run(appSession);
   } catch (error) {
     if (error?.code !== "app_credential") throw error;
-    appSession = await session.connectApp(APP_KEY);
+    // The fresh answer is read like the first one: a board that no longer
+    // grants what a report needs is not an app board anymore.
+    appSession = supportedAppSession(await session.connectApp(APP_KEY));
+    if (!appSession) throw appBoardUnavailable();
     return run(appSession);
   }
 }

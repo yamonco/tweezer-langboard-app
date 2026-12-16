@@ -8,6 +8,19 @@ const revisionPattern = /^[0-9a-fA-F]{64}$/;
 const fileKeyLimit = 128;
 
 /**
+ * Whether one board of an app connection can carry this client's whole flow.
+ * A host that names the board's grants is read strictly: the board must grant
+ * every capability the flow needs, whatever its submission kind. A host that
+ * names none is trusted only for a board opened to every signed-in account,
+ * where the sign-in alone is meant to be enough; any other board then keeps the
+ * plain native flow, which needs no grant from the board.
+ */
+export function appBoardSupported(board, required) {
+  if (!Array.isArray(board?.capabilities)) return board?.submission_scope === "users";
+  return required.every((capability) => board.capabilities.includes(capability));
+}
+
+/**
  * How the report names its resource on one app board. A site resource the
  * host already mapped to this hostname is used by UID; a board opened to every
  * signed-in account (`submission_scope: "users"`) accepts the site by identity instead; any other board

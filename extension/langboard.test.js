@@ -201,8 +201,25 @@ test("connectApp refuses an answer whose shape it cannot trust", async () => {
   await assert.rejects(broken({ board: { uid: "short" } }).connectApp("twizzer"), invalid);
   await assert.rejects(broken({ board: { card_types: "element_feedback" } }).connectApp("twizzer"), invalid);
   await assert.rejects(broken({ board: { resources: [{ uid: "Site0000001" }] } }).connectApp("twizzer"), invalid);
+  // Grants are repeated only as the host names them: a list of words, or none.
+  await assert.rejects(broken({ board: { capabilities: "cards.create" } }).connectApp("twizzer"), invalid);
+  await assert.rejects(broken({ board: { capabilities: ["cards.create", 7] } }).connectApp("twizzer"), invalid);
+  assert.equal("capabilities" in (await broken({ board: { capabilities: null } }).connectApp("twizzer")).boards[0], false);
   await assert.rejects(connectClient({ ...CONNECT_APP_RESULT, boards: "없음" }).connectApp("twizzer"), invalid);
   await assert.rejects(connectClient({}).connectApp("twizzer"), invalid);
+});
+
+test("connectApp repeats the grants a host names for a board, and names none where the host names none", async () => {
+  const grants = ["attachments.write", "cards.create", "resources.read"];
+  const answer = { ...CONNECT_APP_RESULT, boards: [{ ...CONNECT_APP_RESULT.boards[0], capabilities: grants }] };
+  const [board] = (await connectClient(answer).connectApp("twizzer")).boards;
+  assert.deepEqual(board.capabilities, grants);
+  assert.equal(Object.isFrozen(board.capabilities), true);
+  // The caller's list is copied: a later change does not reach the session.
+  grants.push("cards.read");
+  assert.equal(board.capabilities.includes("cards.read"), false);
+  const [silent] = (await connectClient(CONNECT_APP_RESULT).connectApp("twizzer")).boards;
+  assert.equal("capabilities" in silent, false);
 });
 
 test("an open board's card names its site by identity, never by UID and identity together", async (context) => {

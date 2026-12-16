@@ -8,6 +8,16 @@ export const APP_VERSION = "0.6.0";
 export const APP_KEY = "tweezer";
 // The card type of a Tweezer report, as the app package declares it.
 export const ELEMENT_FEEDBACK = "element_feedback";
+// What a board has to grant the app for one report to go through the app
+// connection from its first request to its last: create the card with its
+// presentation, read the card, attach the evidence, name the resource.
+export const APP_CAPABILITIES = Object.freeze([
+  "attachments.write",
+  "cards.create",
+  "cards.presentation",
+  "cards.read",
+  "resources.read",
+]);
 // The heading a follow-up note gets inside a card body.
 export const NOTE_HEADING = "## 추가 설명";
 

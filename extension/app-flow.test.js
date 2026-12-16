@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
+import { appBoardSupported, appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
 import { appFileKeyPattern } from "./langboard.js";
 
 const OPEN_BOARD = {
@@ -32,6 +32,29 @@ test("an open board accepts the site by identity, a member board falls back to i
   // A member board without resources cannot receive the report.
   assert.equal(resolveAppResource({ ...OPEN_BOARD, submission_scope: "members", resources: [] }, "example.com"), null);
   assert.equal(resolveAppResource(null, "example.com"), null);
+});
+
+const NEEDED = ["attachments.write", "cards.create", "resources.read"];
+const FULL = ["attachments.write", "cards.create", "cards.read", "cards.presentation", "resources.read"];
+
+test("a board that names its grants carries the flow only with every capability it needs", () => {
+  // The submission kind does not matter: what the board grants does.
+  assert.equal(appBoardSupported({ ...OPEN_BOARD, capabilities: FULL }, NEEDED), true);
+  assert.equal(appBoardSupported({ ...MEMBER_BOARD, capabilities: FULL }, NEEDED), true);
+  // A board that takes the card but not its files would fail the report halfway.
+  assert.equal(appBoardSupported({ ...OPEN_BOARD, capabilities: ["cards.create", "resources.read"] }, NEEDED), false);
+  assert.equal(appBoardSupported({ ...MEMBER_BOARD, capabilities: ["attachments.write", "cards.create"] }, NEEDED), false);
+  assert.equal(appBoardSupported({ ...OPEN_BOARD, capabilities: [] }, NEEDED), false);
+  // A grant list left out is the host that names no grants.
+  assert.equal(appBoardSupported({ ...OPEN_BOARD, capabilities: undefined }, NEEDED), true);
+  // Nothing needed, nothing refused.
+  assert.equal(appBoardSupported({ ...OPEN_BOARD, capabilities: [] }, []), true);
+});
+
+test("a board of a host that names no grants is trusted only when opened to every account", () => {
+  assert.equal(appBoardSupported(OPEN_BOARD, NEEDED), true);
+  assert.equal(appBoardSupported(MEMBER_BOARD, NEEDED), false);
+  assert.equal(appBoardSupported(null, NEEDED), false);
 });
 
 test("the file key is stable, pattern-safe and unique per file", () => {

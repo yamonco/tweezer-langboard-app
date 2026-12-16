@@ -180,12 +180,19 @@ const unknownTool = (error) => {
 };
 
 // One board of an app connection, exactly as the tool answered it after
-// validation: the boards where the app may create cards for this account.
+// validation: the boards where the app may create cards for this account. A
+// host that names the board's grants has them repeated here as `capabilities`;
+// a host that names none leaves the field out.
 const appBoardOf = (value) => {
   if (!isNativeUid(value?.uid) || typeof value.title !== "string" || !appSubmissionKinds.has(value.submission_scope)
       || !Array.isArray(value.card_types) || !value.card_types.every((kind) => typeof kind === "string" && kind)
       || !Array.isArray(value.resource_types) || !value.resource_types.every((kind) => typeof kind === "string" && kind)
       || !Array.isArray(value.resources)) {
+    return null;
+  }
+  // No list at all means a host that names no grants.
+  const capabilities = value.capabilities ?? null;
+  if (capabilities !== null && (!Array.isArray(capabilities) || !capabilities.every((item) => typeof item === "string" && item))) {
     return null;
   }
   const resources = value.resources.map((entry) => Object.freeze({
@@ -201,6 +208,7 @@ const appBoardOf = (value) => {
     uid: value.uid,
     title: value.title,
     submission_scope: value.submission_scope,
+    ...(capabilities === null ? {} : { capabilities: Object.freeze([...capabilities]) }),
     card_types: Object.freeze([...value.card_types]),
     resource_types: Object.freeze([...value.resource_types]),
     resources: Object.freeze(resources),
