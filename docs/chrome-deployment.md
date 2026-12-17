@@ -106,10 +106,11 @@ identity and ratings.
 
 1. Upload `dist/tweezer-chrome-0.6.0-store.zip` — the key-stripped variant — to
    the existing item. Confirm the printed version (0.6.0) and that the store ID
-   still reads `ipfdfcpmmjbeeejfiidbalbaholffio` after upload. Upload it only
-   after the LangBoard release that opens submissions is on production and the
-   reviewer account has run the steps on it ([store-listing](store-listing.md),
-   section 7).
+   still reads `ipfidfcpmmjbeeejfiidbalbaholffio` after upload. The LangBoard
+   release that opens submissions is on production and the reviewer account has
+   run the steps on it ([store-listing](store-listing.md), section 7). The
+   dashboard keeps "새 패키지 업로드" disabled while a draft is awaiting review,
+   so if an earlier upload is still in review, this upload waits for it to end.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real

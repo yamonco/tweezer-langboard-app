@@ -12,8 +12,11 @@ existing ID). Only claim what the code does; see the facts in
 section 7 as they stood then, set to publish by itself once the review passes;
 until a review passes 0.4.0 stays live. The 0.6.0 package replaces that draft
 when it is uploaded: it is the first version that needs no visit to LangBoard's
-web page, and it goes up only after LangBoard's server side for it is on
-production (section 7).
+web page, and its server side and reviewer run on production are done
+(section 7). The dashboard does not take a new package while a draft is awaiting
+review — on 2026-12-17 "새 패키지 업로드" was disabled with 0.5.1 in review — so
+0.6.0 is uploaded once that review has ended, together with the listing text and
+the test instructions of this document.
 
 ## 1. Summary (manifest description, max 132 characters)
 
