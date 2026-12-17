@@ -82,8 +82,11 @@ board's grants to the extension, which sends a report through the app
 connection only to a board that grants all of `cards.create`, `cards.read`,
 `cards.presentation`, `attachments.write` and `resources.read`. A board bound
 to an earlier package version keeps the grants it had, so after an upgrade save
-its consent again with the full list. Do not publish or share connection
-credentials.
+its consent again with the full list. The board also has to map the app's
+stage to one of its columns — in the board's app settings, `Backlog` to a
+column of the backlog stage — and until that mapping is saved every card
+creation on the board is refused with 403, although `connect_app` already
+names the board. Do not publish or share connection credentials.
 
 ## Publish through the LangBoard official catalog
 
@@ -184,6 +187,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | --- | --- |
 | Login opens but no boards appear | Confirm API origin, native OAuth readiness, account membership and board visibility. |
 | No app board is listed | Confirm the app is installed, the board grants it every capability the package declares, and, for accounts without rights on the board, that it is opened to every signed-in account. A board bound to an earlier package version keeps its old grants: save its consent again with the full list. |
+| A board is listed but sending is refused | Map the app's `Backlog` stage to a column of the board in the board's app settings. Until the mapping is saved the board takes no card. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |

@@ -43,7 +43,8 @@ with the same bytes) through the app registry. The Chrome extension ZIP is a sep
 upload it as the Langboard catalog package.
 
 1. Approve the declaration with its `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read` capabilities.
-2. On each board that should receive Tweezer's cards, grant Tweezer those capabilities and turn on `Allow any signed-in account to send this app's cards to this board` (`모든 로그인 사용자가 이 앱의 카드를 이 보드로 보낼 수 있음`).
+2. On each board that should receive Tweezer's cards, map the app's stage to a column of the board: in the board's app settings the app's `Backlog` stage takes a column of the backlog stage (`workflow_mapping`). Until the mapping is saved, every card creation on that board is refused with 403 and the board takes no card — this was met on production on 2026-12-17, when a board opened without the mapping listed itself but refused the first card.
+3. On the same board, grant Tweezer those capabilities and turn on `Allow any signed-in account to send this app's cards to this board` (`모든 로그인 사용자가 이 앱의 카드를 이 보드로 보낼 수 있음`).
 
 The grants have to be complete. A board keeps the grants it had when the package
 is updated — `0.2.1` could not declare `attachments.write` — and `connect_app`
@@ -63,6 +64,12 @@ alone grants no board access.
 Customer acceptance requires native OAuth, the board picked from the list `connect_app` answers, one
 selected page element, both reviewed captures, one created `app.tweezer.element_feedback` card whose
 evidence and body images came through the app connection, and no step on the Langboard web page.
+
+On production this setup was done on 2026-12-17 for the board `Tweezer review`: the package
+installed as `tweezer` 0.3.0 (the asset's digest as above, installation `manual`), its `Backlog`
+stage mapped to the board's backlog column, and the board opened with all six grants. An earlier
+instance of this app is installed there under its former key `twizzer` 0.1.6; it declares no
+attachment upload and binds no board.
 
 ```sh
 python3 scripts/validate_package.py

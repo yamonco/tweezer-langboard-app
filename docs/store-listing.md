@@ -155,7 +155,9 @@ The account is a sign-in made for reviewers, not anybody's working account:
 - a member of the board created for review, named `Tweezer review` below, so the reviewer can open the created card on LangBoard's web page. The submission itself does not depend on that membership;
 - kept for as long as the item is listed, because every later update is reviewed again.
 
-With 0.6.0 the panel asks LangBoard at sign-in which boards accept Tweezer's cards and lists them first, so the board is chosen inside the panel. The panel's labels are Korean only. The 0.6.0 steps have not been run on production yet: they are run there by that account through the extension's own SDK code once LangBoard's release that opens submissions is deployed, and the result is recorded here before the package is uploaded.
+With 0.6.0 the panel asks LangBoard at sign-in which boards accept Tweezer's cards and lists them first, so the board is chosen inside the panel. The panel's labels are Korean only.
+
+The steps were run on production on 2026-12-17 by that account through the extension's own SDK code, after LangBoard's releases that add `connect_app` and open submissions were deployed and the administrator had installed the package, mapped the app's stage to the board and opened the board ([catalog-release.md](catalog-release.md)). The sign-in sent the browser straight back to the panel. No page of LangBoard's web interface was opened: the native board list stayed empty and a native call that named the board was refused. `connect_app` named `Tweezer review` as open to every account with all six grants. The report created its card as `app.tweezer.element_feedback` by naming its site, a second send of the same report replayed to the same card, its picture was uploaded with an address and a second upload replayed to the same address, the card body was replaced against the revision just read and read back with the image, a stale revision was refused with 409, and the test card was then deleted.
 
 추가 안내 (449 characters):
 
