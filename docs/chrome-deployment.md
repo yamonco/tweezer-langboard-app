@@ -91,11 +91,16 @@ names the board. Do not publish or share connection credentials.
 ## Publish through the LangBoard official catalog
 
 The LangBoard catalog downloads one fixed asset from this repository's public
-GitHub release: `langboard-app-tweezer.zip` (written by `build_package.py`), from a
-stable tag such as `v0.2.0`, with the package key `tweezer` and the same version as
-the tag. The catalog entry itself (`OFFICIAL_APPS` in the server's
-`OfficialAppPackages.py`) is owned by the LangBoard repository; see
-[catalog-release.md](catalog-release.md).
+GitHub release: `langboard-app-tweezer.zip` (written by `build_package.py`), from
+the latest stable release — `v0.3.0` since 2026-12-17 — with the package key
+`tweezer` and the same version as the tag, and takes its two icons from the same
+release. The catalog entry itself (`OFFICIAL_APPS` in the server's
+`OfficialAppPackages.py`) is owned by the LangBoard repository and was added by
+Langboard/langboard #691, merged on 2026-12-17; see
+[catalog-release.md](catalog-release.md). The catalog serves whatever release is
+latest to every host, so a package that declares `store.rail_icon` becomes the
+latest release only after the host release that accepts it
+(Langboard/langboard #692) is deployed.
 
 ## Publish through the Chrome Web Store
 
@@ -113,6 +118,10 @@ identity and ratings.
    so if an earlier upload is still in review, this upload waits for it to end.
    Done on 2026-12-17, after 0.5.1 had passed review; the 0.6.0 draft is in
    review since then, set to publish by itself.
+   0.6.1 changes only the icons: `extension/icon-16.png`, `-32`, `-48` and
+   `-128` are rasterized from the new full-color app icon. When the 0.6.0
+   review has ended, upload `dist/tweezer-chrome-0.6.1-store.zip` and replace
+   the store listing icon with `extension/icon-128.png`.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
@@ -205,3 +214,9 @@ the exact asset name configured in the Langboard official catalog for the
 target release. A Chrome QA prerelease must leave the stable catalog ZIP and
 catalog release selection intact. Install the catalog package and verify board
 consent before testing the Chrome release.
+
+`v0.3.0` was published this way on 2026-12-17 from commit `16aab12`, with
+`langboard-app-tweezer.zip`, `icon-light.svg`, `icon-dark.svg` and
+`tweezer-chrome-0.6.0.zip`, and marked as the latest release. `v0.3.1`, the
+package with the new app icon and the rail icon, is built and waits for the host
+release that accepts `store.rail_icon` before it is published.

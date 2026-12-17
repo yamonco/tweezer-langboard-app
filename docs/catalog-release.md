@@ -6,17 +6,37 @@ Tweezer is maintained in this public repository and consumed by Langboard throug
 
 - Public source: `yamonco/tweezer-langboard-app`
 - Package declaration: `manifest.json`
-- Package icon: `panel/assets/tweezer-picker.svg`
+- Icons: one full-color mark and one rail glyph, see below
 - MV3 source: `extension/`
 - Package build: `python3 scripts/build_package.py`
 - Extension build: `npm run build:extension`
 
 The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackages.py`) pins the repository, one fixed asset name and the release tag; the server downloads the asset from the GitHub release, checks the asset digest and requires the package declaration to carry the same key and version. This repository does not copy Langboard server catalog code and does not depend on Goldenbase.
 
+## Icons
+
+Two source marks, each with one place. Keep them apart:
+
+| File | Goes to | Declared in |
+| --- | --- | --- |
+| `icon-light.svg`, `icon-dark.svg` | The LangBoard official catalog: the settings page links both from the latest release | release assets under these fixed names |
+| `panel/assets/tweezer-icon.svg` | The app package's own icon: catalog cards, the app page, settings | `store.icon` and `store.icon_dark` in `manifest.json` |
+| `panel/assets/tweezer-rail-icon.svg` | The LangBoard activity rail | `store.rail_icon` in `manifest.json` |
+| `extension/icon-16.png`, `-32`, `-48`, `-128` | Chrome: the toolbar, the extensions menu, the Web Store package | `icons` in `extension/manifest.json` |
+
+The first three rows hold one and the same full-color app icon, `tweezers-icon.svg`: 1024px, brushed steel tweezers with a cyan reflection on graphite. It carries its own background, so one file serves the light and the dark catalog icon. The Chrome PNGs are rasterized from it, and `extension/icon-128.png` is also the Web Store listing icon:
+
+```sh
+for size in 16 32 48 128; do rsvg-convert -w $size -h $size icon-light.svg -o extension/icon-$size.png; done
+```
+
+`tweezer-rail-icon.svg` is the monochrome 24-unit glyph for the rail, drawn with `stroke="currentColor"`. LangBoard uses it as a mask and fills the shape with the rail's own text color, so one file reads in both themes. `store.rail_icon` is accepted by the Python SDK from 0.2.45rc15 and by a LangBoard host from Langboard/langboard #692; a host from before refuses the whole package, so a package that declares it can be installed only on a host that carries that release.
+
 ## Release checks
 
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
 Release `0.3.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read`.
+Release `0.3.1` declares the same capabilities and adds the rail icon to its store assets.
 The card, its evidence files and its body images all go through the Langboard app endpoints with the
 connection credential that the native `connect_app` tool issues for the signed-in person, so the
 package declares `attachments.write` next to the card capabilities. Release `0.2.1` declared the same
@@ -26,19 +46,21 @@ this package — and the purple `🟣` marker.
 
 ## Catalog entry
 
-Release `v0.2.1` is published (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.2.1) with the catalog asset `langboard-app-tweezer.zip`. The server's own `download_official_package` and `validate_package` (run from `OfficialAppPackages.py` with this entry added in memory) accept it: the asset is the release's only one by that name, its GitHub digest, address and size match, and the declaration carries key `tweezer` and version `0.2.1`. The line the server catalog needs:
+Release `v0.3.0` is published (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.3.0) from commit `16aab12` with the catalog asset `langboard-app-tweezer.zip` (SHA-256 `1854085e47517181c779297ae5a1af11a74231fc160cb85abd8e3c9fc637e101`), the two catalog icons and the Chrome extension ZIP, and it is the repository's latest release — the one the server resolves when no tag is named. The server's own `download_official_package` and `validate_package`, run from `OfficialAppPackages.py` on `production` with the entry below added in memory, accept it for both `v0.3.0` and `latest`: the asset is the release's only one by that name, its GitHub digest, address and size match, and the declaration carries key `tweezer` and version `0.3.0`. Run the check with the SDK wheel the server vendors (`src/sdk/vendor`, `0.2.45rc14`); an older SDK copy answers `Unsupported app capability` for `attachments.write`. The line the server catalog holds:
 
 ```python
 OfficialApp("tweezer", "yamonco/tweezer-langboard-app", "langboard-app-tweezer.zip", "Tweezer", "Page problem reports picked in Chrome, with evidence and position metadata.", "development"),
 ```
 
-It follows the key of the declaration, not the `-panel` suffix of the signal-inbox apps: `tweezer` is the official name.
+It follows the key of the declaration, not the `-panel` suffix of the signal-inbox apps: `tweezer` is the official name. The entry is one line of data in the server's official catalog, which lists reviewed release assets; no Tweezer-specific code lives in the server. Langboard/langboard #691 added that line to `production` on 2026-12-17, where a merge deploys by itself.
 
-That entry still names `v0.2.1`. Release `0.3.0` is built but not published: `dist/langboard-app-tweezer.zip` holds it, and it becomes `v0.3.0` with the same asset name when the entry is moved to it.
+On an instance the catalog then offers Tweezer under the official apps in the app settings, with the icons from the release, and installing it downloads this asset. An administrator who uploads `tweezer-0.3.0.zip` by hand installs the same bytes.
+
+Release `0.3.1` is built — `dist/tweezer-0.3.1.zip`, SHA-256 `419989fd5c4d72b8707883c731bbfea35348a5d78eeeb9628a302cb88d9fd54f` — and becomes `v0.3.1`, and the latest release the catalog resolves, only after the host release that accepts `store.rail_icon` is deployed. Until then `latest` stays `v0.3.0`, which every host takes.
 
 ## Administrator installation
 
-The Langboard administrator installs `dist/langboard-app-tweezer.zip` (built as `tweezer-0.3.0.zip`
+The Langboard administrator installs `dist/langboard-app-tweezer.zip` (built as `tweezer-<version>.zip`
 with the same bytes) through the app registry. The Chrome extension ZIP is a separate artifact. Do not
 upload it as the Langboard catalog package.
 

@@ -18,6 +18,11 @@ disabled while a draft is awaiting review, which is why the upload waited for
 the 0.5.1 review to end. One field is not yet what section 7 says: see the note
 there.
 
+0.6.1 changes only the icons. It is built — `dist/tweezer-chrome-0.6.1-store.zip`,
+SHA-256 `52e9310688f4e30f54503eefcbca02b654d7fa82c632e79949d19617dfec2fa3` — and
+is uploaded when the 0.6.0 review has ended, with the new store icon and the same
+listing copy as 0.6.0.
+
 ## 1. Summary (manifest description, max 132 characters)
 
 Korean (70 chars):
@@ -197,6 +202,6 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Summary: the Korean line in section 1 (fits the 132-character limit).
 - Detailed description: section 2 (fits the 16,000-character limit).
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
-- Icons/logo: reuse the existing store item assets; no change required for 0.6.0.
+- Icons/logo: 0.6.1 brings the new full-color app icon. Upload `extension/icon-128.png` (128×128 PNG, SHA-256 `120ad30d97faf9f75b447f7076bf446510f686ef884fab70e7b6a3d870fc1305`) as the store listing icon; `dist/tweezer-chrome-0.6.1-store.zip` carries the same icon at 16, 32, 48 and 128 px. 0.6.0 went out with the previous icon.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
 - Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update. 0.6.0 lists the boards that accept Tweezer's cards right after sign-in, so nobody has to open LangBoard's web page or approve a connection first: pick a board in the panel and send.
