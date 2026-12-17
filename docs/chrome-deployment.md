@@ -111,6 +111,8 @@ identity and ratings.
    run the steps on it ([store-listing](store-listing.md), section 7). The
    dashboard keeps "새 패키지 업로드" disabled while a draft is awaiting review,
    so if an earlier upload is still in review, this upload waits for it to end.
+   Done on 2026-12-17, after 0.5.1 had passed review; the 0.6.0 draft is in
+   review since then, set to publish by itself.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
