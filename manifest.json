@@ -3,7 +3,7 @@
   "declaration": {
     "schema_version": 2,
     "key": "tweezer",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "name": "Tweezer",
     "description": "Report a problem spot on any web page from the Tweezer Chrome extension as an app-owned Langboard card.",
     "capabilities": [
@@ -40,7 +40,8 @@
   },
   "panel_entry": "panel/index.html",
   "store": {
-    "icon": "panel/assets/tweezer-picker.svg",
-    "icon_dark": "panel/assets/tweezer-picker.svg"
+    "icon": "panel/assets/tweezer-icon.svg",
+    "icon_dark": "panel/assets/tweezer-icon.svg",
+    "rail_icon": "panel/assets/tweezer-rail-icon.svg"
   }
 }

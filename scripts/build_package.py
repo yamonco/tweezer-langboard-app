@@ -19,7 +19,8 @@ FILES = [
     "panel/view.mjs",
     "panel/host.mjs",
     "panel/sdk/index.mjs",
-    "panel/assets/tweezer-picker.svg",
+    "panel/assets/tweezer-icon.svg",
+    "panel/assets/tweezer-rail-icon.svg",
 ]
 OUT.parent.mkdir(exist_ok=True)
 with ZipFile(OUT, "w", ZIP_DEFLATED) as archive:

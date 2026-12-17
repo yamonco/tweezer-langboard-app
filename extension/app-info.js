@@ -3,7 +3,7 @@
 import { LangboardError } from "./langboard.js";
 
 export const APP_NAME = "Tweezer";
-export const APP_VERSION = "0.6.0";
+export const APP_VERSION = "0.6.1";
 // The key of the installed Langboard app package this extension connects as.
 export const APP_KEY = "tweezer";
 // The card type of a Tweezer report, as the app package declares it.

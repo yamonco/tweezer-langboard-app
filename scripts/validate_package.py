@@ -16,10 +16,14 @@ assert required.issubset(set(decl["capabilities"]))
 assert decl["resource_types"] == ["site"]
 for field in ("panel_entry", "store"):
     assert field in manifest
-for path in (manifest["panel_entry"], manifest["store"]["icon"]):
+# The store icon is the catalog mark; the rail icon is the monochrome glyph the host fills with its own text color.
+for field in ("icon", "icon_dark", "rail_icon"):
+    assert field in manifest["store"], f"missing store image: {field}"
+for path in (manifest["panel_entry"], *(manifest["store"][field] for field in ("icon", "icon_dark", "rail_icon"))):
     target = ROOT / path
     assert target.is_file(), f"missing package file: {path}"
-assert (ROOT / "panel/assets/tweezer-picker.svg").read_text(encoding="utf-8").startswith("<svg")
+    if target.suffix == ".svg":
+        assert target.read_text(encoding="utf-8").startswith("<svg"), f"not an SVG: {path}"
 
 # Keep credentials and private deployment data out of this public package.
 secret_patterns = [
