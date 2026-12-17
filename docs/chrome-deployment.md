@@ -218,5 +218,7 @@ consent before testing the Chrome release.
 `v0.3.0` was published this way on 2026-12-17 from commit `16aab12`, with
 `langboard-app-tweezer.zip`, `icon-light.svg`, `icon-dark.svg` and
 `tweezer-chrome-0.6.0.zip`, and marked as the latest release. `v0.3.1`, the
-package with the new app icon and the rail icon, is built and waits for the host
-release that accepts `store.rail_icon` before it is published.
+package with the new app icon and the rail icon, was published the same way on
+2026-12-17 and took the place of the latest release, after
+Langboard/langboard #692 — the host release that accepts `store.rail_icon` —
+was on production and the package had been accepted there.

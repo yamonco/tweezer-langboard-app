@@ -30,7 +30,7 @@ The first three rows hold one and the same full-color app icon, `tweezers-icon.s
 for size in 16 32 48 128; do rsvg-convert -w $size -h $size icon-light.svg -o extension/icon-$size.png; done
 ```
 
-`tweezer-rail-icon.svg` is the monochrome 24-unit glyph for the rail, drawn with `stroke="currentColor"`. LangBoard uses it as a mask and fills the shape with the rail's own text color, so one file reads in both themes. `store.rail_icon` is accepted by the Python SDK from 0.2.45rc15 and by a LangBoard host from Langboard/langboard #692; a host from before refuses the whole package, so a package that declares it can be installed only on a host that carries that release.
+`tweezer-rail-icon.svg` is the monochrome 24-unit glyph for the rail, drawn with `stroke="currentColor"`. LangBoard uses it as a mask and fills the shape with the rail's own text color, so one file reads in both themes. `store.rail_icon` is accepted by the Python SDK from 0.2.45rc15 and by a LangBoard host from Langboard/langboard #692 (merged on 2026-12-17); a host from before refuses the whole package, so a package that declares it can be installed only on a host that carries that release.
 
 ## Release checks
 
@@ -56,7 +56,7 @@ It follows the key of the declaration, not the `-panel` suffix of the signal-inb
 
 On an instance the catalog then offers Tweezer under the official apps in the app settings, with the icons from the release, and installing it downloads this asset. An administrator who uploads `tweezer-0.3.0.zip` by hand installs the same bytes.
 
-Release `0.3.1` is built — `dist/tweezer-0.3.1.zip`, SHA-256 `419989fd5c4d72b8707883c731bbfea35348a5d78eeeb9628a302cb88d9fd54f` — and becomes `v0.3.1`, and the latest release the catalog resolves, only after the host release that accepts `store.rail_icon` is deployed. Until then `latest` stays `v0.3.0`, which every host takes.
+Release `v0.3.1` (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.3.1) carries the same catalog asset name with SHA-256 `419989fd5c4d72b8707883c731bbfea35348a5d78eeeb9628a302cb88d9fd54f`, the full-color catalog icons and `tweezer-chrome-0.6.1.zip`. It is the repository's latest release since 2026-12-17. It was made latest only after Langboard/langboard #692 had been uploaded to production and the package had been accepted there, because the catalog serves whatever release is latest to every host and a host from before #692 refuses this package.
 
 ## Administrator installation
 
@@ -68,14 +68,27 @@ upload it as the Langboard catalog package.
 2. On each board that should receive Tweezer's cards, map the app's stage to a column of the board: in the board's app settings the app's `Backlog` stage takes a column of the backlog stage (`workflow_mapping`). Until the mapping is saved, every card creation on that board is refused with 403 and the board takes no card — this was met on production on 2026-12-17, when a board opened without the mapping listed itself but refused the first card.
 3. On the same board, grant Tweezer those capabilities and turn on `Allow any signed-in account to send this app's cards to this board` (`모든 로그인 사용자가 이 앱의 카드를 이 보드로 보낼 수 있음`).
 
-The grants have to be complete. A board keeps the grants it had when the package
-is updated — `0.2.1` could not declare `attachments.write` — and `connect_app`
-repeats each board's grants to the extension, which sends a report through the
-app connection only to a board that grants all of `cards.create`, `cards.read`,
-`cards.presentation`, `attachments.write` and `resources.read`. On a board
-with fewer grants the panel keeps the direct flow, where an account without
-rights on the board still has no way in. So after the upgrade, save the
-consent of every board again with the full list.
+**On a host from before Langboard/langboard #694, updating the package empties the consent of every
+board.** A LangBoard host rewrites the declaration's `panel.url` when it installs a package, to the
+content-addressed address `…/apps/packages/tweezer/<package sha256>/panel/index.html`, and the
+SDK's trust fingerprint includes that URL. A new version has a new digest, so such a host treats
+every update as a change of trust target: each board's binding becomes `needs_attention` with no
+grants, the app connections are revoked, and `connect_app` names no board until an administrator
+saves the consent of each board again with the full list. This happens even when the declaration is
+unchanged — it did on production on 2026-12-17, when 0.3.1 replaced 0.3.0 and the review board
+disappeared from the panel until its consent was saved again. The workflow mapping survives; the
+grants and the open flag do not. Langboard/langboard #694 leaves the archive digest out of that
+comparison, so from that release on an update to the same package keeps the grants and connections
+of every board. It does not restore a consent that was emptied before: such a board is saved once
+more by hand.
+
+The grants also have to be complete for another reason: a board never gains a grant on update —
+`0.2.1` could not declare `attachments.write` — and `connect_app` repeats each board's grants to the
+extension, which sends a report through the app connection only to a board that grants all of
+`cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read`. On a
+board with fewer grants the panel keeps the direct flow, where an account without rights on the
+board still has no way in. So a board whose consent was saved before `attachments.write` was
+declared has its consent saved once more with the full list.
 
 Nothing else is per-user. No connection credential is issued by hand and no site resource is
 selected: each person who signs in gets an app connection and credential from `connect_app`, the
@@ -92,6 +105,12 @@ installed as `tweezer` 0.3.0 (the asset's digest as above, installation `manual`
 stage mapped to the board's backlog column, and the board opened with all six grants. An earlier
 instance of this app is installed there under its former key `twizzer` 0.1.6; it declares no
 attachment upload and binds no board.
+
+Later the same day, after Langboard/langboard #692 had deployed, the package was replaced by 0.3.1
+(digest as above, `manual`) and the official catalog listed Tweezer. The review board's consent had
+to be saved again, as described above; after that `connect_app` named the board with all six grants
+again, one report went through the whole app flow on 0.3.1 and was deleted, and the rail drew
+`store.rail_icon` in the rail's own text color.
 
 ```sh
 python3 scripts/validate_package.py
