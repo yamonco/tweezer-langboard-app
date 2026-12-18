@@ -123,6 +123,20 @@ identity and ratings.
    listing copy of 0.6.0 and the test instructions of
    [store-listing](store-listing.md) section 7, and submitted for review, set
    to publish by itself; until it passes, 0.6.0 stays live.
+   0.6.2 carries the same icons and fixes the board list. The list offered
+   every board the account is a member of, including those where its role is
+   read-only or lets it create a card but not finish one, and a report sent
+   there was refused. Since 0.6.2 a board is offered only where the account's
+   role allows `card_write` and `card_update`, or every action; the boards that
+   take the app's cards are listed as before. It is built —
+   `dist/tweezer-chrome-0.6.2-store.zip`, SHA-256
+   `507d9844926b95b46aaaf0f55db49004e021e32182976e4b230dc42347e6aaac` — and
+   takes the place of the 0.6.1 draft, which changes nothing else: when that
+   draft can be discarded before its review ends, delete it and upload 0.6.2;
+   otherwise upload 0.6.2 once that review has ended. Either way set
+   `extension/icon-128.png` as the store listing icon again, because the
+   published item still carries the previous one. Not uploaded yet: the
+   dashboard asked for a new sign-in on 2026-12-18.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
@@ -201,6 +215,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | Login opens but no boards appear | Confirm API origin, native OAuth readiness, account membership and board visibility. |
 | No app board is listed | Confirm the app is installed, the board grants it every capability the package declares, and, for accounts without rights on the board, that it is opened to every signed-in account. A board bound to an earlier package version keeps its old grants: save its consent again with the full list. |
 | A board is listed but sending is refused | Map the app's `Backlog` stage to a column of the board in the board's app settings. Until the mapping is saved the board takes no card. |
+| A board the account only reads is missing from the list | Expected since 0.6.2: a board is offered only where the account's role lets a whole report land (`card_write` and `card_update`, or every action). LangBoard lists such a board on its own pages because the account can open it. To send there, give the account that role, or open the board to the app for every signed-in account. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
