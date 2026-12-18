@@ -344,6 +344,24 @@ test("native OAuth board discovery can read starred boards separately", async ()
   assert.deepEqual(calls, [{ name: "get_starred_projects", args: {} }]);
 });
 
+test("board discovery offers only the boards where a whole report of this account can land", async () => {
+  const projects = [
+    { uid: "Board000001", title: "Every action", current_auth_role_actions: ["*"] },
+    { uid: "Board000002", title: "Card writer", current_auth_role_actions: ["read", "card_write", "card_update"] },
+    { uid: "Board000003", title: "Reader", current_auth_role_actions: ["read"] },
+    { uid: "Board000004", title: "No action", current_auth_role_actions: [] },
+    // The report's pictures and metadata need card_update, so creating alone is not enough.
+    { uid: "Board000006", title: "Create only", current_auth_role_actions: ["read", "card_write"] },
+    { uid: "Board000005", title: "Host that names none" },
+  ];
+  const session = new (await import("./langboard.js")).LangboardSession("https://board.example", {
+    callTool: async () => ({ structuredContent: { projects } }),
+  }, null);
+  assert.deepEqual((await session.listBoards()).map((board) => board.title), ["Every action", "Card writer", "Host that names none"]);
+  // Starred boards are kept as answered: the panel shows only those the board list names.
+  assert.equal((await session.listFavoriteBoards()).length, projects.length);
+});
+
 test("deriveUiOrigin maps API origins to their corresponding Langboard UI origins", () => {
   assert.equal(deriveUiOrigin("https://api-langboard.yamon.io"), "https://langboard.yamon.io");
   assert.equal(deriveUiOrigin("https://api.langboard.example"), "https://langboard.example");

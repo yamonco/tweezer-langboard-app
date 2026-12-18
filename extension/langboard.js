@@ -170,6 +170,18 @@ function validateBoards(result) {
   return result.projects.filter((item) => isNativeUid(item?.uid) && typeof item.title === "string");
 }
 
+// A board is a place to send to over the native connection only where this
+// account's role there lets a whole report land: the host lets creating a card
+// to card_write, and uploading its pictures and writing its metadata to
+// card_update. A read-only membership is not a place to send to: the host
+// lists such a board because the account can open it, and a report sent there
+// would be refused. A host that names no role actions keeps the board.
+const acceptsOwnCards = (item) => {
+  const actions = item?.current_auth_role_actions;
+  return !Array.isArray(actions) || actions.includes("*")
+    || (actions.includes("card_write") && actions.includes("card_update"));
+};
+
 // The MCP surface names a tool the host does not have with the JSON-RPC
 // method/params codes or a "not found" message, either in the transport error
 // or in the tool's own error text (which `call` keeps in `detail`).
@@ -706,7 +718,7 @@ export class LangboardSession {
   }
 
   async listBoards(query) {
-    return validateBoards(await call(this.client, "get_projects", query ? { query } : {}));
+    return validateBoards(await call(this.client, "get_projects", query ? { query } : {})).filter(acceptsOwnCards);
   }
 
   async listFavoriteBoards() {
