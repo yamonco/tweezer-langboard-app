@@ -1,27 +1,25 @@
-# Chrome Web Store listing — Tweezer 0.6.0
+# Chrome Web Store listing — Tweezer 0.6.1
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
-Listing language 한국어, category 워크플로 및 계획. The store package is
-`dist/tweezer-chrome-0.6.0-store.zip` (no manifest key — the store keeps the
-existing ID). Only claim what the code does; see the facts in
-[security](security.md).
+Listing language 한국어, category 워크플로 및 계획. The store package in review is
+`dist/tweezer-chrome-0.6.1-store.zip` (no manifest key — the store keeps the
+existing ID); its listing copy is the one submitted with 0.6.0. Only claim what
+the code does; see the facts in [security](security.md).
 
-0.5.1 was submitted for review on 2026-12-16 and passed it; it is the live
-version since 2026-12-17. The 0.6.0 package — the first version that needs no
+0.5.1 was submitted for review on 2026-12-16 and passed it; it was the live
+version from 2026-12-17. The 0.6.0 package — the first version that needs no
 visit to LangBoard's web page, with its server side and its reviewer run done on
 production (section 7) — was uploaded and submitted for review on 2026-12-17
 with the Korean description of section 2, set to publish by itself once the
-review passes; until then 0.5.1 stays live. The dashboard keeps "새 패키지 업로드"
-disabled while a draft is awaiting review, which is why the upload waited for
-the 0.5.1 review to end. One field is not yet what section 7 says: see the note
-there.
+review passes. It passed and is the live version since 2026-12-18.
 
-0.6.1 changes only the icons. It is built — `dist/tweezer-chrome-0.6.1-store.zip`,
-SHA-256 `52e9310688f4e30f54503eefcbca02b654d7fa82c632e79949d19617dfec2fa3` — and
-is uploaded when the 0.6.0 review has ended, with the new store icon and the same
-listing copy as 0.6.0.
+0.6.1 changes only the icons: `dist/tweezer-chrome-0.6.1-store.zip`, SHA-256
+`52e9310688f4e30f54503eefcbca02b654d7fa82c632e79949d19617dfec2fa3`, with
+`extension/icon-128.png` as the store listing icon and the same listing copy as
+0.6.0. It was uploaded and submitted for review on 2026-12-18, set to publish by
+itself; until it passes, 0.6.0 stays live.
 
 ## 1. Summary (manifest description, max 132 characters)
 
@@ -176,7 +174,7 @@ The steps were run on production on 2026-12-17 by that account through the exten
 > 4. Optional: the card is in the board https://langboard.yamon.io/board/73JphWnD39g (sign in with the same account).
 > Nothing needs to be approved on the LangBoard web page.
 
-Not saved with the 0.6.0 submission. The dashboard's 액세스 → 테스트 안내 page still holds the 0.5.1 steps saved on 2026-12-16: its "수정" control did not answer the browser automation that uploaded the package, so the dashboard's "추가 안내" is still the 494-character 0.5.1 text. That text still leads a reviewer through 0.6.0 — the board is already listed where it says "No boards yet: expected", the web approval page still saves, and the panel then sends the card — so the review is not blocked on it. To put the text above in its place: 액세스 → 테스트 안내 → 수정 → paste → save, by hand.
+The 0.6.0 submission went out on 2026-12-17 with the 0.5.1 steps saved on 2026-12-16 still in the dashboard — its "수정" control did not answer the browser automation that uploaded the package. That 494-character text still led a reviewer through 0.6.0 — the board is already listed where it says "No boards yet: expected", the web approval page still saves, and the panel then sends the card — and 0.6.0 passed review with it. The text above was saved on 2026-12-18 with the 0.6.1 upload, which was submitted for review right after; the account fields were left as they were.
 
 ## 8. Reviewer notes (paste into "Notes for reviewers", English)
 

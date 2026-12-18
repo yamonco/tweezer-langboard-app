@@ -92,7 +92,7 @@ names the board. Do not publish or share connection credentials.
 
 The LangBoard catalog downloads one fixed asset from this repository's public
 GitHub release: `langboard-app-tweezer.zip` (written by `build_package.py`), from
-the latest stable release — `v0.3.0` since 2026-12-17 — with the package key
+the latest stable release — `v0.3.1` since 2026-12-17 — with the package key
 `tweezer` and the same version as the tag, and takes its two icons from the same
 release. The catalog entry itself (`OFFICIAL_APPS` in the server's
 `OfficialAppPackages.py`) is owned by the LangBoard repository and was added by
@@ -116,12 +116,13 @@ identity and ratings.
    run the steps on it ([store-listing](store-listing.md), section 7). The
    dashboard keeps "새 패키지 업로드" disabled while a draft is awaiting review,
    so if an earlier upload is still in review, this upload waits for it to end.
-   Done on 2026-12-17, after 0.5.1 had passed review; the 0.6.0 draft is in
-   review since then, set to publish by itself.
+   0.6.0 passed review and is live since 2026-12-18.
    0.6.1 changes only the icons: `extension/icon-16.png`, `-32`, `-48` and
-   `-128` are rasterized from the new full-color app icon. When the 0.6.0
-   review has ended, upload `dist/tweezer-chrome-0.6.1-store.zip` and replace
-   the store listing icon with `extension/icon-128.png`.
+   `-128` are rasterized from the new full-color app icon. It was uploaded on
+   2026-12-18 with `extension/icon-128.png` as the store listing icon, the
+   listing copy of 0.6.0 and the test instructions of
+   [store-listing](store-listing.md) section 7, and submitted for review, set
+   to publish by itself; until it passes, 0.6.0 stays live.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
