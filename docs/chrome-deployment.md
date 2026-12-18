@@ -131,12 +131,10 @@ identity and ratings.
    take the app's cards are listed as before. It is built —
    `dist/tweezer-chrome-0.6.2-store.zip`, SHA-256
    `507d9844926b95b46aaaf0f55db49004e021e32182976e4b230dc42347e6aaac` — and
-   takes the place of the 0.6.1 draft, which changes nothing else: when that
-   draft can be discarded before its review ends, delete it and upload 0.6.2;
-   otherwise upload 0.6.2 once that review has ended. Either way set
-   `extension/icon-128.png` as the store listing icon again, because the
-   published item still carries the previous one. Not uploaded yet: the
-   dashboard asked for a new sign-in on 2026-12-18.
+   took the place of the 0.6.1 draft on 2026-12-18: that draft's review was
+   cancelled from the item's menu ("리뷰 취소"), which keeps the draft and its
+   listing icon; 0.6.2 was uploaded to the same draft and submitted for review,
+   set to publish by itself. Until it passes, 0.6.0 stays live.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real

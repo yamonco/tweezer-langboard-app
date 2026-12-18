@@ -27,9 +27,10 @@ lets it create a card but not finish one. Since 0.6.2 it offers only the boards
 where the signed-in account's role lets a whole report land (`card_write` and
 `card_update`, or every action) and the boards that take the app's cards.
 `dist/tweezer-chrome-0.6.2-store.zip`, SHA-256
-`507d9844926b95b46aaaf0f55db49004e021e32182976e4b230dc42347e6aaac`, takes the
-place of the 0.6.1 draft; it was not uploaded on 2026-12-18 because the
-dashboard asked for a new sign-in.
+`507d9844926b95b46aaaf0f55db49004e021e32182976e4b230dc42347e6aaac`, took the
+place of the 0.6.1 draft on 2026-12-18, after that draft's review was
+cancelled, and was submitted for review with the same listing icon and the test
+instructions of that day; until it passes, 0.6.0 stays live.
 
 ## 1. Summary (manifest description, max 132 characters)
 
