@@ -4,6 +4,10 @@ import { buildDraft, cardMetadata, draftDescription } from "./panel-draft.js";
 import { isPublicMetadataKey } from "./langboard.js";
 import { formatPayloadMarkdown } from "./report-format.js";
 
+// The A2UI surfaces of a body, and the texts of one, as the card reads them.
+const surfacesOf = (body) => body.split("\n").filter((line) => line.startsWith('[{"version"')).map((line) => JSON.parse(line)[0].createSurface);
+const textsOf = (surface) => surface.components.filter((component) => component.component === "Text").map((component) => component.text);
+
 const JPEG = "data:image/jpeg;base64,/9j/2Q==";
 
 const ITEM = (overrides = {}) => ({
@@ -61,12 +65,15 @@ test("the draft keeps what the card says about each file, without the image byte
   ]);
   assert.equal(new Set(draft.files.map((file) => file.requestUuid)).size, draft.files.length);
   assert.deepEqual(draft.evidence, [{ selection: ITEM().selection, comment: "로그인 버튼이 안 눌려요", attachment: `tweezer-${id}-01.jpg` }]);
-  assert.deepEqual(draft.overview, [{ kind: "viewport", attachment: `tweezer-${id}-viewport.jpg` }, { kind: "full_page", attachment: `tweezer-${id}-full_page.jpg` }]);
+  assert.deepEqual(draft.overview, [{ kind: "viewport", attachment: `tweezer-${id}-viewport.jpg`}, { kind: "full_page", attachment:`tweezer-${id}-full_page.jpg` }]);
   assert.deepEqual(draft.recording, { duration_ms: 4200, bytes: 2048, attachment: `tweezer-${id}-interaction.webm`, storyboard: `tweezer-${id}-storyboard.jpg` });
   assert.equal(JSON.stringify(draft.evidence).includes("base64"), false);
   assert.equal(draft.feedback, "이렇게 고쳐 주세요");
   assert.deepEqual(draft.environment, { browser: draft.environment.browser, platform: draft.environment.platform, viewport: "1440×900", language: draft.environment.language });
-  assert.match(draft.description, /^이렇게 고쳐 주세요\n\n### 선택한 요소 1개/);
+  // Before any address is known the body is one surface that names what was picked; no picture is promised.
+  const [only] = surfacesOf(draft.description);
+  assert.deepEqual(textsOf(only).slice(0, 2), ["### 행복마트 · 주문 내역", "[https://shop.example/products?page=3](https://shop.example/products?page=3)"]);
+  assert.ok(textsOf(only).includes("이렇게 고쳐 주세요") && textsOf(only).includes("**선택한 요소 1개**"));
   assert.doesNotMatch(draft.description, /!\[/);
   // Without a recording there is no recording section and no storyboard.
   const plain = await draftOf();
@@ -80,11 +87,20 @@ test("the body names every file first and shows it once its address is known", a
   const url = `https://board.example/file/T0K/EN==/card_attachment/${pick.attachment}`;
   const final = draftDescription(draft, { [pick.attachment]: url });
   assert.equal(draftDescription(draft), draft.description);
-  assert.equal(final.lastIndexOf("### "), final.lastIndexOf("### 환경"), "the environment block stays last");
-  const pickSection = final.slice(final.indexOf("#### 1."), final.indexOf("### 환경"));
-  assert.ok(pickSection.includes(`- **첨부**: \`${pick.attachment}\``));
-  assert.ok(pickSection.trimEnd().endsWith(`![1번 사진](${url})`));
-  assert.equal(final.split(`![1번 사진](${url})`).length, 2, "the image appears exactly once");
+  // With its address known, the picture stands as Markdown between a surface of the request and one of the details.
+  assert.ok(final.startsWith("```a2ui\n"), "the body opens with a surface");
+  const [summary, details] = surfacesOf(final);
+  assert.equal(summary.surfaceId, "tweezer_summary");
+  assert.deepEqual(textsOf(summary), ["### 행복마트 · 주문 내역", "[https://shop.example/products?page=3](https://shop.example/products?page=3)", "요청 내용", "이렇게 고쳐 주세요"]);
+  assert.ok(final.includes(`\n\n### 사진\n\n![1번 사진 · 로그인](${url})\n\n\`\`\`a2ui\n`), "the picture lies between the two surfaces");
+  assert.equal(final.split(`![1번 사진 · 로그인](${url})`).length, 2, "the picture appears exactly once");
+  assert.equal(details.surfaceId, "tweezer_details");
+  assert.ok(textsOf(details).includes(`\`tweezer-${draft.externalId}-01.jpg\``), "the file is named with its pick");
+  // The environment ends the details: a row of four tiles, the browser the first.
+  const byId = new Map(details.components.map((component) => [component.id, component]));
+  const last = byId.get(byId.get("root").children.at(-1));
+  assert.equal(last.component, "Row");
+  assert.deepEqual(last.children.map((id) => byId.get(id)?.component), ["Card", "Card", "Card", "Card"]);
 });
 
 test("card metadata carries the selector, position and size of every pick under tweezer keys", async () => {

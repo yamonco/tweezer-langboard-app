@@ -2,7 +2,7 @@
 // and a markdown body with an environment block) and the plain-language summary
 // for the confirm sheet. Pure assembly: the session calls stay in composer.js.
 import { describeBrowser, describeSend } from "./friendly.js";
-import { formatPayloadMarkdown } from "./report-format.js";
+import { formatPayloadBody } from "./report-format.js";
 import { APP_VERSION } from "./app-info.js";
 
 // The page's viewport as it was when the last element was picked; the panel's
@@ -44,10 +44,11 @@ const isRecordingVideo = (filename) => filename.endsWith("-interaction.webm");
 const isStoryboard = (filename) => filename.endsWith("-storyboard.jpg");
 
 /**
- * The card body. Without `sources` it names every file; with the addresses
- * Langboard returned for those files it shows each one as an image too.
+ * The card body as Langboard draws it best: one A2UI surface (see
+ * `formatPayloadBody`). Without `sources` it names every file; with the
+ * addresses Langboard returned for those files it shows each one as an image.
  */
-export const draftDescription = (draft, sources = null) => formatPayloadMarkdown({
+export const draftDescription = (draft, sources = null) => formatPayloadBody({
   feedback: draft.feedback,
   items: draft.evidence,
   actions: draft.actions,
@@ -59,11 +60,11 @@ export const draftDescription = (draft, sources = null) => formatPayloadMarkdown
 
 // A rectangle in page pixels, as the picker measured it. Only the edges that
 // were measured are written: a viewport has a size and no position.
-const rectOf = (rect) => {
+const rectOf = (rect, digits = 0) => {
   if (!rect || typeof rect !== "object") return null;
   const out = {};
   for (const edge of ["x", "y", "width", "height"]) {
-    if (Number.isFinite(rect[edge])) out[edge] = Math.round(rect[edge]);
+    if (Number.isFinite(rect[edge])) out[edge] = Math.round(rect[edge] * 10 ** digits) / 10 ** digits;
   }
   return Object.keys(out).length ? out : null;
 };
@@ -74,11 +75,79 @@ const clip = (value, limit) => {
   const text = typeof value === "string" ? value.trim() : "";
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 };
+// Lists and maps are read as null when nothing of them is there, like a missing fact.
+const clipList = (value, limit, max) => {
+  const list = (Array.isArray(value) ? value : []).slice(0, max).map((item) => clip(item, limit)).filter(Boolean);
+  return list.length ? list : null;
+};
+const clipMap = (value, limit) => {
+  if (!value || typeof value !== "object") return null;
+  const out = Object.fromEntries(Object.entries(value).map(([key, item]) => [clip(key, 40), clip(item, limit)]).filter(([, item]) => item));
+  return Object.keys(out).length ? out : null;
+};
+
+// What else the picker learned about a pick, least important first: when the
+// entry would pass Langboard's limit for one value, these are left out from the
+// front, so a long page address or comment never costs the whole entry.
+const PICK_FACTS = [
+  ["classes", (value) => clipList(value, 40, 6)],
+  ["rules", (value) => clipList(value, 60, 12)],
+  ["path", (value) => clipList(value, 80, 5)],
+  ["item", (value) => clip(value, 160)],
+  ["landmark", (value) => clip(value, 100)],
+  ["states", (value) => clipList(value, 24, 12)],
+  ["placeholder", (value) => clip(value, 160)],
+  ["form", (value) => clip(value, 120)],
+  ["test_id", (value) => clipMap(value, 120)],
+  ["section", (value) => clipList(value, 80, 3)],
+  ["scroll", (value) => rectOf(value)],
+  ["document", (value) => rectOf(value)],
+  ["relative", (value) => rectOf(value, 1)],
+  ["dpr", (value) => (Number.isFinite(value) ? value : null)],
+  ["matches", (value) => (Number.isFinite(value?.count) ? { count: Math.round(value.count), ...(Number.isFinite(value.index) ? { index: Math.round(value.index) } : {}) } : null)],
+  ["xpath", (value) => clip(value, 400)],
+  ["href", (value) => clip(value, 500)],
+  ["name", (value) => clip(value, 120)],
+  ["type", (value) => clip(value, 40)],
+  ["role", (value) => clip(value, 40)],
+  ["label", (value) => clip(value, 160)],
+  ["label_source", (value) => clip(value, 24)],
+  ["id", (value) => clip(value, 120)],
+];
+
+/**
+ * One `tweezer.pick.N` value: everything known about one pick — its CSS
+ * selector, position and size, the viewport it was seen in, the page, the text
+ * and the file that shows it — as one JSON object of at most 4000 characters.
+ */
+export function pickMetadata({ selection = {}, comment = "", attachment = "" } = {}) {
+  const entry = {
+    kind: clip(selection.tag, 40) || null,
+    selector: clip(selection.selector, 600) || null,
+    rect: rectOf(selection.rect),
+    viewport_rect: rectOf(selection.viewport_rect),
+    viewport: rectOf(selection.viewport),
+    page_url: clip(selection.url || selection.page, 1000) || null,
+    page_title: clip(selection.page_title, 200) || null,
+    text: clip(selection.text, 200) || null,
+    comment: clip(comment, 500) || null,
+    attachment: attachment || null,
+  };
+  const facts = PICK_FACTS.flatMap(([key, read]) => {
+    const value = read(selection[key]);
+    return value === null || value === undefined || value === "" ? [] : [[key, value]];
+  });
+  const withFacts = (kept) => JSON.stringify({ ...entry, ...Object.fromEntries(kept) });
+  // The entry alone never reaches the limit: every part of it is cut.
+  let kept = facts.length;
+  let json = withFacts(facts);
+  while (json.length > 4000 && kept > 0) json = withFacts(facts.slice(0, --kept));
+  return json;
+}
 
 /**
  * The card's own metadata, as [key, value] pairs. One `tweezer.pick.N` entry
- * holds everything known about one pick: its CSS selector, position and size,
- * the viewport it was seen in, the page, the text and the file that shows it.
+ * holds everything known about one pick, see `pickMetadata`.
  * Keys stay under `tweezer.` and away from words Langboard reserves
  * (token, secret, session, ...), which its public metadata refuses.
  */
@@ -95,20 +164,7 @@ export function cardMetadata(draft, { version = APP_VERSION } = {}) {
   if (pageTitle) entries.push(["tweezer.page_title", pageTitle]);
   if (draft.environment && Object.keys(draft.environment).length) entries.push(["tweezer.environment", JSON.stringify(draft.environment)]);
   entries.push(["tweezer.picks", String(picks.length)]);
-  picks.forEach(({ selection = {}, comment = "", attachment = "" } = {}, index) => {
-    entries.push([`tweezer.pick.${index + 1}`, JSON.stringify({
-      kind: clip(selection.tag, 40) || null,
-      selector: clip(selection.selector, 600) || null,
-      rect: rectOf(selection.rect),
-      viewport_rect: rectOf(selection.viewport_rect),
-      viewport: rectOf(selection.viewport),
-      page_url: clip(selection.url || selection.page, 1000) || null,
-      page_title: clip(selection.page_title, 200) || null,
-      text: clip(selection.text, 200) || null,
-      comment: clip(comment, 500) || null,
-      attachment: attachment || null,
-    })]);
-  });
+  picks.forEach((pick, index) => entries.push([`tweezer.pick.${index + 1}`, pickMetadata(pick)]));
   if (draft.overview?.length) entries.push(["tweezer.overview", JSON.stringify(draft.overview)]);
   if (draft.recording) entries.push(["tweezer.recording", JSON.stringify(draft.recording)]);
   return entries;

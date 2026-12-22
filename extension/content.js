@@ -65,6 +65,254 @@ if (!scope.tweezerController) {
     return label.slice(0, 48);
   };
 
+  // ---- What a pick says about its element and where it sits on the page ----
+
+  // Text as one line, cut to a length that still tells the reader where to look.
+  const clipText = (value, limit) => {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  };
+  const attributeText = (element, name) => clipText(element.getAttribute(name), 160);
+
+  // The role assistive technology announces: the declared one, or the tag's own.
+  const IMPLICIT_ROLES = {
+    a: "link", area: "link", button: "button", dialog: "dialog", form: "form", img: "img", main: "main",
+    nav: "navigation", aside: "complementary", search: "search", tab: "tab", tabpanel: "tabpanel",
+    table: "table", ul: "list", ol: "list", li: "listitem", textarea: "textbox", output: "status",
+    progress: "progressbar", meter: "meter", option: "option", fieldset: "group", summary: "button",
+  };
+  const INPUT_ROLES = {
+    button: "button", submit: "button", reset: "button", image: "button", checkbox: "checkbox", radio: "radio",
+    range: "slider", search: "searchbox", number: "spinbutton", email: "textbox", tel: "textbox", text: "textbox", url: "textbox",
+  };
+  const roleOf = (element) => {
+    if (/^h[1-6]$/.test(element.localName)) return "heading";
+    const declared = element.getAttribute("role");
+    if (declared) return clipText(declared.split(/\s+/)[0], 40);
+    const tag = element.localName;
+    if (tag === "input") {
+      const role = INPUT_ROLES[(element.getAttribute("type") || "text").toLowerCase()] || "";
+      return role === "textbox" && element.hasAttribute("list") ? "combobox" : role;
+    }
+    if (tag === "select") return element.multiple || Number(element.getAttribute("size")) > 1 ? "listbox" : "combobox";
+    if ((tag === "a" || tag === "area") && !element.hasAttribute("href")) return "";
+    return IMPLICIT_ROLES[tag] || "";
+  };
+
+  // A simplified accessible name — what a label, an aria attribute, a tooltip or a
+  // placeholder calls the element — with where that name came from. What the element
+  // shows is `text` already, and a typed value is never read.
+  const namedBy = (element) => {
+    const by = element.getAttribute("aria-labelledby");
+    if (by) {
+      const label = clipText(by.split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" "), 160);
+      if (label) return { label, source: "aria-labelledby" };
+    }
+    const declared = attributeText(element, "aria-label");
+    if (declared) return { label: declared, source: "aria-label" };
+    const tag = element.localName;
+    if (tag === "fieldset" || ["input", "select", "textarea", "output", "meter", "progress"].includes(tag)) {
+      const label = clipText(Array.from(tag === "fieldset" ? element.querySelectorAll(":scope > legend") : element.labels || [])
+        .map((node) => node.textContent).join(" "), 160);
+      if (label) return { label, source: tag === "fieldset" ? "legend" : "label" };
+    }
+    if (tag === "img" || (tag === "input" && element.getAttribute("type")?.toLowerCase() === "image")) {
+      const alt = attributeText(element, "alt");
+      if (alt) return { label: alt, source: "alt" };
+    }
+    const title = attributeText(element, "title");
+    if (title) return { label: title, source: "title" };
+    const placeholder = attributeText(element, "placeholder");
+    if (placeholder) return { label: placeholder, source: "placeholder" };
+    return null;
+  };
+
+  // Attributes a test or a build names an element by, looked for in this order.
+  const TEST_ID_ATTRIBUTES = ["data-testid", "data-test-id", "data-test", "data-qa", "data-cy", "data-automation-id", "data-id"];
+
+  // An XPath literal, quoted so a quote in an id cannot end it early.
+  const xpathLiteral = (value) => !value.includes("'") ? `'${value}'`
+    : !value.includes('"') ? `"${value}"`
+      : `concat('${value.split("'").join("', \"'\", '")}')`;
+
+  // An XPath that stops at the nearest ancestor with an id: short, and it stays
+  // true whatever changes elsewhere on the page.
+  const xpathOf = (element) => {
+    const steps = [];
+    for (let node = element; node && node.nodeType === 1 && node !== document.documentElement; node = node.parentElement) {
+      if (node.id) {
+        steps.unshift(`${node.localName}[@id=${xpathLiteral(node.id)}]`);
+        break;
+      }
+      const siblings = node.parentElement ? Array.from(node.parentElement.children).filter((child) => child.localName === node.localName) : [];
+      steps.unshift(siblings.length > 1 ? `${node.localName}[${siblings.indexOf(node) + 1}]` : node.localName);
+      if (steps.join("/").length > 360) break;
+    }
+    return `/${steps.join("/")}`;
+  };
+
+  // The nearest ancestors a person can find on the page, nearest first: each by what names it.
+  const ancestorPath = (element) => {
+    const path = [];
+    for (let node = element.parentElement; node && node.nodeType === 1 && node !== document.body && path.length < 5; node = node.parentElement) {
+      const test = TEST_ID_ATTRIBUTES.find((attribute) => node.getAttribute(attribute)?.trim());
+      const described = node.id ? `${node.localName}#${clipText(node.id, 60)}`
+        : test ? `${node.localName}[${test}="${clipText(node.getAttribute(test), 40)}"]`
+          : node.hasAttribute("name") ? `${node.localName}[name="${clipText(node.getAttribute("name"), 40)}"]`
+            : "";
+      if (described) path.push(described);
+    }
+    return path;
+  };
+
+  // Where the element sits by the headings a reader sees above it: the nearest
+  // one, then the bigger ones above that.
+  const headingTrail = (element) => {
+    const before = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]"))
+      .filter((heading) => heading.getClientRects().length && (heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const trail = [];
+    let rank = Infinity;
+    for (const heading of before.slice().reverse()) {
+      const level = /^h([1-6])$/.exec(heading.localName);
+      const at = level ? Number(level[1]) : Number(heading.getAttribute("aria-level")) || 2;
+      const text = clipText(heading.textContent, 80);
+      if (at >= rank || !text) continue;
+      rank = at;
+      trail.unshift(text);
+      if (trail.length === 3 || at === 1) break;
+    }
+    return trail;
+  };
+
+  // The nearest parts of the page layout around the element, nearest first: each by role, and by name when it has one.
+  const LANDMARK_ROLES = new Set(["main", "navigation", "complementary", "dialog", "alertdialog", "region", "search", "form", "tablist", "tree", "grid"]);
+  const landmarkOf = (element) => {
+    const found = [];
+    for (let node = element; node && node.nodeType === 1 && node !== document.body && found.length < 2; node = node.parentElement) {
+      const named = node.hasAttribute("aria-label") || node.hasAttribute("aria-labelledby");
+      const role = roleOf(node) || (node.localName === "section" && named ? "region" : "");
+      if (!LANDMARK_ROLES.has(role)) continue;
+      const name = namedBy(node)?.label;
+      found.push(name ? `${role}: ${name}` : role);
+    }
+    return found.join(" › ");
+  };
+
+  // The list row or item the element belongs to: which of many "취소" buttons this is.
+  // What the row itself offers to click is left out, as it is not a description of the row.
+  const ITEM_ANCESTORS = "tr, [role=row], li, [role=listitem], article, [role=article]";
+  const ITEM_NOISE = "button, a, [role=button], script, style, [hidden], [aria-hidden=true]";
+  // A cell, and anything laid out on its own, is a part of its own: read as one text, a row runs its columns together.
+  const ITEM_CELLS = "th, td, [role=cell], [role=gridcell], [role=columnheader], [role=rowheader]";
+  const ON_THE_LINE = new Set(["inline", "inline-block", "inline-flex", "inline-grid", "inline-table", "contents", "none"]);
+  const itemOf = (element) => {
+    const item = element.closest(ITEM_ANCESTORS);
+    if (!item || item === element) return "";
+    const parts = [];
+    let words = "";
+    const part = () => { parts.push(clipText(words)); words = ""; };
+    const read = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) words += child.nodeValue;
+        else if (child.nodeType === 1 && !child.matches(ITEM_NOISE)) {
+          const apart = child.matches(ITEM_CELLS) || !ON_THE_LINE.has(getComputedStyle(child).display);
+          if (apart) part();
+          read(child);
+          if (apart) part();
+        }
+      }
+    };
+    read(item);
+    part();
+    return clipText(parts.filter(Boolean).join(" · "), 160);
+  };
+
+  const statesOf = (element) => {
+    const aria = (name) => element.getAttribute(`aria-${name}`);
+    const states = [];
+    if (element.disabled || aria("disabled") === "true") states.push("disabled");
+    if (element.checked || aria("checked") === "true") states.push("checked");
+    if (element.selected || aria("selected") === "true") states.push("selected");
+    if (aria("expanded") !== null) states.push(aria("expanded") === "true" ? "expanded" : "collapsed");
+    if (aria("pressed") === "true") states.push("pressed");
+    if (element.required || aria("required") === "true") states.push("required");
+    if (element.readOnly || aria("readonly") === "true") states.push("readonly");
+    if (aria("invalid") === "true") states.push("invalid");
+    if (element === document.activeElement) states.push("focused");
+    return states;
+  };
+
+  // What a field accepts, as the page declares it; never what was typed into it.
+  const RULE_ATTRIBUTES = ["maxlength", "minlength", "min", "max", "step", "pattern", "accept", "autocomplete", "inputmode"];
+  const rulesOf = (element) => RULE_ATTRIBUTES
+    .filter((name) => element.hasAttribute(name) && element.getAttribute(name) !== "off")
+    .map((name) => `${name}=${clipText(element.getAttribute(name), 40)}`);
+
+  // Everything known about the picked element and its place, as short facts;
+  // a fact that is missing is left out.
+  const describeElement = (element, selector) => {
+    const out = {};
+    const fact = (key, value) => { if (value) out[key] = value; };
+    fact("id", clipText(element.id, 120));
+    fact("name", attributeText(element, "name"));
+    if (["input", "button"].includes(element.localName)) fact("type", attributeText(element, "type"));
+    fact("role", roleOf(element));
+    const named = namedBy(element);
+    if (named) {
+      fact("label", named.label);
+      out.label_source = named.source;
+    }
+    if (named?.source !== "placeholder") fact("placeholder", attributeText(element, "placeholder"));
+    if (["a", "area"].includes(element.localName)) fact("href", clipText(element.href, 500));
+    const form = element.form || element.closest("form");
+    fact("form", clipText([form?.id, form?.getAttribute("name")].filter(Boolean).join(" · "), 120));
+    const testIds = Object.fromEntries(TEST_ID_ATTRIBUTES
+      .filter((attribute) => element.getAttribute(attribute)?.trim())
+      .map((attribute) => [attribute, clipText(element.getAttribute(attribute), 120)]));
+    if (Object.keys(testIds).length) out.test_id = testIds;
+    fact("xpath", xpathOf(element));
+    const path = ancestorPath(element);
+    if (path.length) out.path = path;
+    Object.assign(out, whereOnPage(element));
+    fact("item", itemOf(element));
+    const classes = Array.from(element.classList).filter((name) => !name.startsWith("tweezer-")).slice(0, 6).map((name) => clipText(name, 40));
+    if (classes.length) out.classes = classes;
+    const states = statesOf(element);
+    if (states.length) out.states = states;
+    const rules = rulesOf(element);
+    if (rules.length) out.rules = rules;
+    if (selector) {
+      try {
+        const found = document.querySelectorAll(selector);
+        out.matches = { count: found.length, index: Array.prototype.indexOf.call(found, element) + 1 };
+      } catch {
+        // A selector this page's engine refuses still names the element for a reader; only its uniqueness is unknown.
+      }
+    }
+    return out;
+  };
+
+  // The part of the page around a point or an element: its section by headings and its layout region.
+  const whereOnPage = (element) => {
+    if (!(element instanceof Element)) return {};
+    const section = headingTrail(element);
+    const landmark = landmarkOf(element);
+    return { ...(section.length ? { section } : {}), ...(landmark ? { landmark } : {}) };
+  };
+
+  // Where a rectangle sits in the document: in pixels, as a share of it, and after how much scrolling.
+  const placeOf = (rect) => {
+    const width = rootWidth();
+    const height = rootHeight();
+    const share = (value, whole) => whole > 0 ? Math.round(Math.min(Math.max(value / whole, 0), 1) * 1000) / 10 : 0;
+    return {
+      scroll: { x: Math.round(scrollX), y: Math.round(scrollY) },
+      document: { width, height },
+      relative: { x: share(rect.x + rect.width / 2, width), y: share(rect.y + rect.height / 2, height) },
+      dpr: Math.round((devicePixelRatio || 1) * 100) / 100,
+    };
+  };
+
   const send = (message, callback) => {
     try {
       const pending = chrome.runtime.sendMessage(message, callback);
@@ -652,15 +900,21 @@ if (!scope.tweezerController) {
 
     // A dragged rectangle: no element, selector or id, only the place on the page.
     const pickRegion = (box) => {
+      const rect = { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width };
+      // The section is read from what lies at the rectangle's center.
+      const center = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        .find((node) => node instanceof Element && !isOwnUi(node) && node !== document.documentElement && node !== document.body);
       const selection = {
         tag: "region",
         text: "",
         url: location.origin + location.pathname + (location.hash || ""),
         page: location.origin + location.pathname,
         page_title: (document.title || "").slice(0, 120),
-        rect: { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width },
+        rect,
         viewport_rect: { x: box.x, y: box.y, height: box.height, width: box.width },
         viewport: { width: innerWidth, height: innerHeight },
+        ...placeOf(rect),
+        ...whereOnPage(center),
       };
       if (recording) {
         send({ type: "recording:action", action: { type: "drag", tag: "region", name: "", page: selection.page } });
@@ -691,16 +945,20 @@ if (!scope.tweezerController) {
       const target = event.target;
       const box = target.getBoundingClientRect();
       const rawText = (target.innerText || target.getAttribute("aria-label") || target.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+      const selector = buildSelector(target);
+      const rect = { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width };
       const selection = {
         tag: target.localName,
-        selector: buildSelector(target),
+        selector,
         text: rawText.slice(0, 140),
         url: location.origin + location.pathname + (location.hash || ""),
         page: location.origin + location.pathname,
         page_title: (document.title || "").slice(0, 120),
-        rect: { x: box.x + scrollX, y: box.y + scrollY, height: box.height, width: box.width },
+        rect,
         viewport_rect: { x: box.x, y: box.y, height: box.height, width: box.width },
         viewport: { width: innerWidth, height: innerHeight },
+        ...describeElement(target, selector),
+        ...placeOf(rect),
       };
       if (recording) {
         send({ type: "recording:action", action: { type: "click", tag: target.localName, name: selection.selector, page: selection.page } });

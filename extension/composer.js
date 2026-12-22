@@ -23,6 +23,7 @@ import { speak, stopSpeaking } from "./speech.js";
 import { getActiveServerExtra, listServers, rememberServer, setActiveServer } from "./server.js";
 import { markTourSeen, mountTour, openHelp, shouldShowTour } from "./onboarding.js";
 import { buildDraft, cardMetadata, confirmSummary, draftDescription, previewFiles } from "./panel-draft.js";
+import { clearLastBoard, readLastBoard, writeLastBoard } from "./board-memory.js";
 import { createRecorder } from "./panel-record.js";
 import { createRecentCards } from "./panel-recent.js";
 import { createWorkspace } from "./panel-workspace.js";
@@ -115,6 +116,10 @@ let items = [];
 let draft = null; // frozen submission; an unchanged retry resends exactly this card
 let pendingUpload = null; // a created card whose files did not all arrive
 let workspaceBoard = ""; // board uid restored from the workspace snapshot
+// The boards the person last used on this Langboard, by site and in all: they come back when the panel is reopened.
+let lastBoard = { board: "", sites: {} };
+// True once the person chose a board for the report in hand: moving to another page must not replace that choice.
+let boardChosen = false;
 let submitting = false;
 let lastReport = null;
 let titleAuto = false;
@@ -434,16 +439,25 @@ async function loadColumnsForBoard(boardUid) {
   }
 }
 
+// The board to offer on a site: the one last used from it, before the one remembered for it.
+const boardFor = (host, remembered) => lastBoard.sites[host] || remembered || "";
+
+async function rememberBoard(boardUid, host = siteHost) {
+  if (!origin || !isNativeUid(boardUid)) return;
+  lastBoard = await writeLastBoard(chrome.storage.local, origin, { board: boardUid, host }).catch(() => null) ?? lastBoard;
+}
+
 async function refreshSiteMapping({ autoSelectBoard = false } = {}) {
   const tab = await activeTab();
   siteHost = hostOf(tab?.url);
   pageTitle = tab?.title ?? "";
   pageUrl = /^https?:/.test(tab?.url ?? "") ? tab.url : "";
   const remembered = await readSiteBoard(siteHost);
+  const wanted = boardFor(siteHost, remembered);
   siteBadge.textContent = siteHost || "웹 페이지 없음";
   siteMap.textContent = siteHost ? `${siteHost}에서 선택한 게시판 기억` : "웹 페이지에서 사이트별 게시판 기억";
-  if (autoSelectBoard && remembered && Array.from(board.options).some((opt) => opt.value === remembered) && board.value !== remembered) {
-    board.value = remembered;
+  if (autoSelectBoard && wanted && Array.from(board.options).some((opt) => opt.value === wanted) && board.value !== wanted) {
+    board.value = wanted;
     await onBoardChanged();
   }
   rememberSite.checked = Boolean(remembered && remembered === board.value);
@@ -517,9 +531,12 @@ async function finishConnect(nextSession, target, { restored = false } = {}) {
   serverExtra = await getActiveServerExtra();
   await saveSession(nextSession, target);
   const remembered = await refreshSiteMapping();
+  // What the person chose before comes back first: the board last used from this site, the one remembered for it, the last one used at all.
+  lastBoard = await readLastBoard(chrome.storage.local, target).catch(() => ({ board: "", sites: {} }));
+  boardChosen = false;
   // The app's boards come first; the boards the account already used stay listed after them.
   const listed = [...appBoards, ...projects.filter((item) => !isAppBoard(item.uid))];
-  renderBoards(listed, favoritesResult, draft?.board || workspaceBoard || remembered);
+  renderBoards(listed, favoritesResult, draft?.board || workspaceBoard || boardFor(siteHost, remembered) || lastBoard.board);
   // Said only where Langboard issued a refresh token: that is what keeps the
   // sign-in alive on this device.
   signinNote.hidden = !nextSession.refreshToken;
@@ -607,6 +624,10 @@ disconnectButton.addEventListener("click", async () => {
   pendingUpload = null;
   lastReport = null;
   workspaceBoard = "";
+  lastBoard = { board: "", sites: {} };
+  boardChosen = false;
+  // The boards were that account's; who signs in next chooses again.
+  if (origin) void clearLastBoard(chrome.storage.local, origin).catch(() => {});
   stopPicking();
   clearPayload();
   recordingPanel.reset();
@@ -618,6 +639,9 @@ disconnectButton.addEventListener("click", async () => {
 });
 
 board.addEventListener("change", () => {
+  // The board a person chose is the one to offer again: from this site, and by default.
+  boardChosen = true;
+  void rememberBoard(board.value);
   void onBoardChanged();
 });
 
@@ -745,6 +769,8 @@ function maybeAutoTitle() {
   titleInput.value = suggestTitle({ pageTitle, host: siteHost, firstComment: firstComment() });
   titleAuto = true;
   titleHint.hidden = false;
+  // The suggested title is what lets a report be sent: the button follows it at once.
+  updateAll();
 }
 
 titleInput.addEventListener("input", () => {
@@ -1031,7 +1057,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 
 async function onActiveTabChanged() {
-  await refreshSiteMapping({ autoSelectBoard: items.length === 0 });
+  // A board the person chose for the report in hand stays, whatever page they go to next.
+  await refreshSiteMapping({ autoSelectBoard: items.length === 0 && !boardChosen });
   // Picking continues across tabs so one card can collect elements from several pages.
   // A tab without access says so here; it used to fail silently and take the next click with it.
   if (picking) await armActiveTab().catch((error) => reportError(error, "pick"));
@@ -1335,6 +1362,8 @@ async function runSubmit() {
     await deliver(draft);
 
     lastReport = { board: draft.board, card: draft.card, title: draft.title, mode: draft.mode };
+    // A sent report settles the choice: its board is the one offered next time.
+    await rememberBoard(draft.board);
     await recent.push({
       cardUid: draft.card,
       boardUid: draft.board,
@@ -1463,6 +1492,8 @@ function startNewReport() {
   draft = null;
   pendingUpload = null;
   lastReport = null;
+  // The board stays selected; only the report is new, so a page of another site may bring that site's board back.
+  boardChosen = false;
   resetComposer();
   report("");
   window.scrollTo({ top: 0 });
