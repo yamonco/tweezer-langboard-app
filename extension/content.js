@@ -136,19 +136,22 @@ if (!scope.tweezerController) {
       : `concat('${value.split("'").join("', \"'\", '")}')`;
 
   // An XPath that stops at the nearest ancestor with an id: short, and it stays
-  // true whatever changes elsewhere on the page.
+  // true whatever changes elsewhere on the page. It is written to be pasted as it
+  // is: an id is one on the page, so the path is found from anywhere; with no id
+  // on the way up, it starts at the root.
   const xpathOf = (element) => {
     const steps = [];
     for (let node = element; node && node.nodeType === 1 && node !== document.documentElement; node = node.parentElement) {
       if (node.id) {
         steps.unshift(`${node.localName}[@id=${xpathLiteral(node.id)}]`);
-        break;
+        return `//${steps.join("/")}`;
       }
       const siblings = node.parentElement ? Array.from(node.parentElement.children).filter((child) => child.localName === node.localName) : [];
       steps.unshift(siblings.length > 1 ? `${node.localName}[${siblings.indexOf(node) + 1}]` : node.localName);
-      if (steps.join("/").length > 360) break;
+      // Too long to be of use whole: its end is kept, and the dots say where it was cut.
+      if (steps.join("/").length > 360) return `/…/${steps.join("/")}`;
     }
-    return `/${steps.join("/")}`;
+    return steps.length ? `/${steps.join("/")}` : "";
   };
 
   // The nearest ancestors a person can find on the page, nearest first: each by what names it.
