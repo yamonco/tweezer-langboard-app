@@ -137,11 +137,15 @@ identity and ratings.
    set to publish by itself. It passed: the public listing names version 0.6.2,
    updated 2026-12-18.
    0.7.0 records where each pick is on the page and keeps the board the person
-   chose ([acceptance](acceptance.md)). Built on 2026-12-22 —
-   `dist/tweezer-chrome-0.7.0-store.zip`, SHA-256
-   `19e13a73afa848bc17dd6b299ef863c466690f90195884844a9980d8bd2657cf` — with
+   chose ([acceptance](acceptance.md)); it went out as a QA build only
+   (`chrome-v0.7.0`, `dist/tweezer-chrome-0.7.0.zip`) and was not uploaded.
+   0.7.1 is that and one more thing: a pick's XPath is written to be pasted
+   as it is, from the nearest ancestor with an id, where 0.7.0 wrote it with
+   a single slash, which finds nothing below the root. Built on 2026-12-22 —
+   `dist/tweezer-chrome-0.7.1-store.zip`, SHA-256
+   `c2039ca994c7ac40b95db28d11f6192ac0379230d3b3fa743b7b909bd1269a6f` — with
    the listing icon and copy of 0.6.2. The dashboard asked for its Google
-   sign-in that day, so the upload waits for it; until 0.7.0 passes, 0.6.2
+   sign-in that day, so the upload waits for it; until 0.7.1 passes, 0.6.2
    stays live.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
@@ -227,6 +231,7 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | A board the account only reads is missing from the list | Expected since 0.6.2: a board is offered only where the account's role lets a whole report land (`card_write` and `card_update`, or every action). LangBoard lists such a board on its own pages because the account can open it. To send there, give the account that role, or open the board to the app for every signed-in account. |
 | The report after "새 문의하기" lands on another board | Fixed in 0.7.0. Before it, a reloaded panel fell back to the first board of the list and the site memory overwrote a board chosen by hand. Since 0.7.0 the panel offers, in this order: the board of an unsent draft, the board last used from this site, the board remembered for this site, the board last used on this Langboard, and only then the first listed one. It keeps them in `chrome.storage.local` under `tweezer.lastBoard`, per Langboard, and forgets them at 로그아웃. A tab change moves the board only while nothing is picked and no board was chosen by hand. Read the board above 보내기 before sending. |
 | The card shows "A2UI를 표시할 수 없습니다", or its details stop part-way | LangBoard cuts a card body into blocks at the first three backticks, wherever they stand, so a layout block that holds three in a row is cut in two. Since 0.7.0 Tweezer writes none inside a layout block and keeps each under 64 KiB and the body under 28,000 characters; past that it writes fewer facts, then lines, then plain Markdown. The host fix is proposed as Langboard/langboard #698; until it is deployed, any other writer has to keep three backticks out of a layout block or mend its fences by hand. |
+| A pick's XPath finds nothing | Before 0.7.1 it was written with a single slash although it starts at a nested element with an id; paste it with two. Since 0.7.1 it starts with `//` when it starts at an id, and with `/` from the root when no ancestor has one. A path that begins with `/…/` is only the end of one too long to be of use whole. |
 | The card body shows JSON in code blocks | That LangBoard host is from before it drew A2UI layouts. The report is whole — the request and the facts are in the blocks — but only the text; update the host to have it drawn. |
 | A pick has few details in the card | A dragged region has a size, a place and a section by design, and nothing that names an element. An element tells what the page says of it: one with no id, name, label or test id has less to say. The card's own metadata (`tweezer.pick.N`) keeps the rest, within LangBoard's 4,000 characters per entry, leaving out the least important facts first. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
