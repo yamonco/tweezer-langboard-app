@@ -1,12 +1,12 @@
-# Chrome Web Store listing — Tweezer 0.6.1
+# Chrome Web Store listing — Tweezer 0.7.0
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
-Listing language 한국어, category 워크플로 및 계획. The store package in review is
-`dist/tweezer-chrome-0.6.1-store.zip` (no manifest key — the store keeps the
-existing ID); its listing copy is the one submitted with 0.6.0. Only claim what
-the code does; see the facts in [security](security.md).
+Listing language 한국어, category 워크플로 및 계획. The store package ready for
+upload is `dist/tweezer-chrome-0.7.0-store.zip` (no manifest key — the store
+keeps the existing ID); its listing copy is the one submitted with 0.6.0. Only
+claim what the code does; see the facts in [security](security.md).
 
 0.5.1 was submitted for review on 2026-12-16 and passed it; it was the live
 version from 2026-12-17. The 0.6.0 package — the first version that needs no
@@ -30,7 +30,22 @@ where the signed-in account's role lets a whole report land (`card_write` and
 `507d9844926b95b46aaaf0f55db49004e021e32182976e4b230dc42347e6aaac`, took the
 place of the 0.6.1 draft on 2026-12-18, after that draft's review was
 cancelled, and was submitted for review with the same listing icon and the test
-instructions of that day; until it passes, 0.6.0 stays live.
+instructions of that day. It passed and is the live version: the public listing
+names 0.6.2, updated 2026-12-18.
+
+0.7.0 makes the card say where each pick is. Every pick now carries what names
+it and where it sits — its id, CSS selector, role, label, test id, XPath, the
+page section and landmark around it, the row or list item it belongs to, its
+size and place on the page — and the card shows it as a tidy layout: the
+request first, the pictures, then one card per pick with its facts in two
+aligned columns, and the environment at the end. It also keeps the board chosen
+in the panel: the report after "새 문의하기" and the next time the panel opens
+go to the board last used, where before the panel could fall back to the first
+board of the list. `dist/tweezer-chrome-0.7.0-store.zip`, SHA-256
+`19e13a73afa848bc17dd6b299ef863c466690f90195884844a9980d8bd2657cf`, was built
+on 2026-12-22 with the listing icon and copy of 0.6.2 and the test instructions
+of that day; the dashboard asked for its Google sign-in, so it is not uploaded
+yet. Until it is uploaded and passes, 0.6.2 stays live.
 
 ## 1. Summary (manifest description, max 132 characters)
 
@@ -213,4 +228,4 @@ The extension sends data only to the connected LangBoard origin over HTTPS; see 
 - Screenshots: 1–5 at 1280×800 (or 640×400), showing the actual experience, for example: (1) picking an element with the on-page banner and comment box, (2) the panel with quick phrase chips and the big step button, (3) the confirm-before-send sheet, (4) the 보냈어요 completion screen with the card link, (5) 큰 글씨/진하게 on. Screenshots and recordings of web pages count as handling user data — the privacy policy and the disclosures in section 5 must stay in place. The five images submitted with 0.4.0 are kept in `docs/store-screenshots/` (`tweezer-0.1.jpg` … `tweezer-0.5.jpg`, 1280×800, rendered against a demo shop page — no real customer data).
 - Icons/logo: 0.6.1 brings the new full-color app icon. Upload `extension/icon-128.png` (128×128 PNG, SHA-256 `120ad30d97faf9f75b447f7076bf446510f686ef884fab70e7b6a3d870fc1305`) as the store listing icon; `dist/tweezer-chrome-0.6.1-store.zip` carries the same icon at 16, 32, 48 and 128 px. 0.6.0 went out with the previous icon.
 - Distribution: keep the item public on the same listing; no new regions or pricing changes.
-- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update. 0.6.0 lists the boards that accept Tweezer's cards right after sign-in, so nobody has to open LangBoard's web page or approve a connection first: pick a board in the panel and send. 0.6.2 offers only the boards where your own account can send a report.
+- Version notes: summarize the 0.4.0 features (voice input, accessibility modes, confirm sheet, auto-save, self-hosting setup links, optimized recording); 0.4.1 added the one-time microphone permission from the panel, a live level meter while dictating, and a hint when nothing is heard. 0.4.2 fixes photos not reaching the card on current LangBoard servers, adds drag-to-select regions, a stop button while dictating, the result card at the top right after sending, and a 초기화면 button. 0.5.0 keeps you signed in on this device across Chrome restarts, shows every photo right in the card body, records where each pick was on the page with the card, turns the panel into a picture of the send while it is on its way, leaves only the result on screen after sending, and gives the title and detail boxes a cleaner single-field look with the microphone inside. 0.5.1 fixes picking right after an extension update. 0.6.0 lists the boards that accept Tweezer's cards right after sign-in, so nobody has to open LangBoard's web page or approve a connection first: pick a board in the panel and send. 0.6.2 offers only the boards where your own account can send a report. 0.7.0 shows where each pick is on the page (its id, selector, role, label and place) in a tidier card, and keeps the board you chose for your next report.

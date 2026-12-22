@@ -134,7 +134,15 @@ identity and ratings.
    took the place of the 0.6.1 draft on 2026-12-18: that draft's review was
    cancelled from the item's menu ("리뷰 취소"), which keeps the draft and its
    listing icon; 0.6.2 was uploaded to the same draft and submitted for review,
-   set to publish by itself. Until it passes, 0.6.0 stays live.
+   set to publish by itself. It passed: the public listing names version 0.6.2,
+   updated 2026-12-18.
+   0.7.0 records where each pick is on the page and keeps the board the person
+   chose ([acceptance](acceptance.md)). Built on 2026-12-22 —
+   `dist/tweezer-chrome-0.7.0-store.zip`, SHA-256
+   `19e13a73afa848bc17dd6b299ef863c466690f90195884844a9980d8bd2657cf` — with
+   the listing icon and copy of 0.6.2. The dashboard asked for its Google
+   sign-in that day, so the upload waits for it; until 0.7.0 passes, 0.6.2
+   stays live.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
@@ -161,6 +169,9 @@ identity and ratings.
    web pages. 0.6.0 lists the boards that accept Tweezer's cards right after
    sign-in, so nobody has to open LangBoard's web page or approve a connection
    first; pick a board in the panel and send.
+   0.7.0 shows in the card where each pick is — its id, selector, role, label,
+   section and place on the page — in a tidier layout, and keeps the board
+   chosen in the panel for the next report.
 3. **Privacy practices**: tick Website content, User activity, and
    Authentication information; answer the dashboard questions (core
    functionality only, no sale, no human review) and keep the three Limited Use
@@ -214,6 +225,10 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | No app board is listed | Confirm the app is installed, the board grants it every capability the package declares, and, for accounts without rights on the board, that it is opened to every signed-in account. A board bound to an earlier package version keeps its old grants: save its consent again with the full list. |
 | A board is listed but sending is refused | Map the app's `Backlog` stage to a column of the board in the board's app settings. Until the mapping is saved the board takes no card. |
 | A board the account only reads is missing from the list | Expected since 0.6.2: a board is offered only where the account's role lets a whole report land (`card_write` and `card_update`, or every action). LangBoard lists such a board on its own pages because the account can open it. To send there, give the account that role, or open the board to the app for every signed-in account. |
+| The report after "새 문의하기" lands on another board | Fixed in 0.7.0. Before it, a reloaded panel fell back to the first board of the list and the site memory overwrote a board chosen by hand. Since 0.7.0 the panel offers, in this order: the board of an unsent draft, the board last used from this site, the board remembered for this site, the board last used on this Langboard, and only then the first listed one. It keeps them in `chrome.storage.local` under `tweezer.lastBoard`, per Langboard, and forgets them at 로그아웃. A tab change moves the board only while nothing is picked and no board was chosen by hand. Read the board above 보내기 before sending. |
+| The card shows "A2UI를 표시할 수 없습니다", or its details stop part-way | LangBoard cuts a card body into blocks at the first three backticks, wherever they stand, so a layout block that holds three in a row is cut in two. Since 0.7.0 Tweezer writes none inside a layout block and keeps each under 64 KiB and the body under 28,000 characters; past that it writes fewer facts, then lines, then plain Markdown. A card written by another tool has to have its fences mended by hand. |
+| The card body shows JSON in code blocks | That LangBoard host is from before it drew A2UI layouts. The report is whole — the request and the facts are in the blocks — but only the text; update the host to have it drawn. |
+| A pick has few details in the card | A dragged region has a size, a place and a section by design, and nothing that names an element. An element tells what the page says of it: one with no id, name, label or test id has less to say. The card's own metadata (`tweezer.pick.N`) keeps the rest, within LangBoard's 4,000 characters per entry, leaving out the least important facts first. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |

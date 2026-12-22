@@ -1,6 +1,6 @@
 # Tweezer — Privacy Policy & Security
 
-Effective for version 0.6.0 of the Chrome extension "Tweezer".
+Effective for version 0.7.0 of the Chrome extension "Tweezer".
 
 **한글 요약 (요점 5줄)**
 
@@ -18,13 +18,13 @@ Nothing is collected automatically in the background. An action from the user (c
 
 When the user builds a report, Tweezer prepares:
 
-- **Picked elements** — a cropped screenshot of each element the user clicked, with the Tweezer highlight/annotation drawn on it (JPEG), plus technical metadata: page address, document title, CSS selector, element tag, position and size, and a short text preview of the element.
-- **Dragged regions** — a screenshot of the rectangle the user draws on the page with the mouse, plus page address, document title, position and size. A dragged region has no element, selector or text preview.
+- **Picked elements** — a cropped screenshot of each element the user clicked, with the Tweezer highlight/annotation drawn on it (JPEG), plus technical metadata: page address, document title, CSS selector, element tag, position and size, and a short text preview of the element. Since 0.7.0 a pick also tells where the element sits: its id, name, role and type, its label and where that label comes from (a `label` or `legend` element, `aria-label`, `aria-labelledby`, `title`, `alt` or placeholder), test id, link target, form, XPath, the path of its parents, the nearest headings and landmarks, the text of the row or list item it belongs to (its buttons and links left out), its classes, states and input rules (such as `maxlength` or `pattern`), how many elements match its selector, the size of the viewport and of the document, and the scroll position. These are what the page itself says about the element; what the user typed into a field is never read.
+- **Dragged regions** — a screenshot of the rectangle the user draws on the page with the mouse, plus page address, document title, position and size. A dragged region has no element, selector or text preview; it keeps only the nearest headings and the landmark at the rectangle's center.
 - **Comments** — the text the user types, or dictates by voice, for each picked element and for the overall request.
 - **Full-page overview** — the current view and a stitched full-page screenshot. This option is on by default; the user can untick it before sending.
 - **Optional screen recording** — see the dedicated section below.
 - **Environment info** — browser name and version, operating system, screen size, and language, attached to every card.
-- **Card body and metadata** — the card shows each photo in its body as well as in its attachment list, and carries the per-pick facts above (selector, position and size, page address and title, text preview, comment) as the card's own metadata under `tweezer.*` keys, so whoever fixes the page can find the exact spot.
+- **Card body and metadata** — the card shows each photo in its body as well as in its attachment list, and carries the per-pick facts above as the card's own metadata under `tweezer.*` keys, so whoever fixes the page can find the exact spot. Since 0.7.0 the body is drawn as a layout (A2UI, a JSON description that LangBoard renders) that shows these facts beside each pick; each metadata entry keeps within LangBoard's 4,000-character limit.
 - **OAuth sign-in data** — a LangBoard access token and a refresh token obtained through Chrome's sign-in flow, used only to talk to the connected server.
 - **App connection data** — the LangBoard app connection that Tweezer opens on the signed-in session right after sign-in answers a short-lived credential, used only to create app-owned cards on the connected server. It is kept in the open panel's memory and never stored or synced.
 
@@ -42,7 +42,7 @@ Everything the user sends goes to exactly one place: **the LangBoard server the 
 
 Tweezer stores data only in Chrome extension storage on the user's device:
 
-- `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), recent card links, and the LangBoard sign-in (access token, its expiry time, refresh token, and the client id of this install's registration).
+- `chrome.storage.local`: the connected server address and a short list of saved servers (address, optional web-UI address, optional help contact line), accessibility and behavior preferences, an optional per-site board memory (hostname → board suggestion only), the board last used on a LangBoard (its id, in all and per site; removed at 로그아웃), recent card links, and the LangBoard sign-in (access token, its expiry time, refresh token, and the client id of this install's registration).
 - `chrome.storage.session`: the unsent draft (picked items and typed text, so work survives an accidental panel close). This area is automatically cleared when Chrome closes. Largest screenshots are dropped first if the draft approaches the storage quota.
 - The LangBoard app connection credential is not stored at all: it lives only in the open panel's memory and is discarded when the panel closes or the user logs out.
 
