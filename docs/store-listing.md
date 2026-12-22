@@ -46,8 +46,8 @@ board of the list. 0.7.0 went out as a QA build only and was not uploaded.
 it is. `dist/tweezer-chrome-0.7.1-store.zip`, SHA-256
 `c2039ca994c7ac40b95db28d11f6192ac0379230d3b3fa743b7b909bd1269a6f`, was built
 on 2026-12-22 with the listing icon and copy of 0.6.2 and the test instructions
-of that day; the dashboard asked for its Google sign-in, so it is not uploaded
-yet. Until it is uploaded and passes, 0.6.2 stays live.
+saved on 2026-12-18, and was uploaded to the existing item and submitted for
+review that day, set to publish by itself; until it passes, 0.6.2 stays live.
 
 ## 1. Summary (manifest description, max 132 characters)
 

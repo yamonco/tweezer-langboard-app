@@ -144,9 +144,11 @@ identity and ratings.
    a single slash, which finds nothing below the root. Built on 2026-12-22 —
    `dist/tweezer-chrome-0.7.1-store.zip`, SHA-256
    `c2039ca994c7ac40b95db28d11f6192ac0379230d3b3fa743b7b909bd1269a6f` — with
-   the listing icon and copy of 0.6.2. The dashboard asked for its Google
-   sign-in that day, so the upload waits for it; until 0.7.1 passes, 0.6.2
-   stays live.
+   the listing icon and copy of 0.6.2 and the test instructions saved on
+   2026-12-18. It was uploaded to the existing item on 2026-12-22 — the
+   dashboard showed version 0.7.1 as the draft, with the permissions of 0.6.2
+   — and submitted for review, set to publish by itself; until it passes,
+   0.6.2 stays live.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
