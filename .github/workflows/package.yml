@@ -12,7 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: python3 scripts/validate_package.py
+      - run: python3 scripts/sync_panel_sdk.py --check
+      - run: node --test scripts/panel.test.mjs
       - run: python3 scripts/build_package.py
       - uses: actions/upload-artifact@v4
         with:

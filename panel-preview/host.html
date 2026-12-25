@@ -1,0 +1,146 @@
+<!doctype html>
+<!-- The board page around the panel, doing what the host's own AppPanel does: read the
+     permission, load the design, mount the entry in a sandboxed frame and connect it
+     through the official host runtime; answer the panel's card request the way the host
+     does. window.__host is what panel-preview/check.mjs reads. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Board · Tweezer panel (host stand-in)</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; background: var(--background); color: var(--foreground); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  #panel { flex: 1; min-height: 0; }
+  #drop { position: fixed; right: 0; top: 37px; bottom: 0; width: 140px; border-left: 1px dashed var(--border); display: grid; place-items: center; color: var(--muted-foreground); font-size: 12px; }
+</style>
+</head>
+<body>
+<header><span>Board · <span id="app-name"></span></span><span id="status" role="status">loading</span></header>
+<div id="panel"></div>
+<aside id="drop" aria-label="Kanban column stand-in">Kanban column<br>(stand-in)</aside>
+<script type="module">
+import { createPanelHost, PanelStateCache } from "/vendor/host-runtime.mjs";
+import { PANEL_DESIGN_TOKENS } from "/vendor/app-panel.mjs";
+
+const BOARD = "Board000001", APP = "tweezer";
+const query = new URLSearchParams(location.search);
+const language = query.get("language") ?? "ko";
+const container = document.querySelector("#panel");
+const status = document.querySelector("#status");
+// One session-level cache, shared by all identities, as the host keeps.
+const cache = new PanelStateCache();
+
+const permission = await (await fetch(`/board/${BOARD}/apps/${APP}/panel`)).json();
+// The widget resources of this host; its manifest names them on the UI origin.
+const manifest = await (await fetch("/panel-sdk-resources.json", { cache: "no-cache", credentials: "omit" })).json();
+const resources = manifest.module_url ? {
+  module_url: new URL(manifest.module_url, location.origin).href,
+  css_url: new URL(manifest.css_url, location.origin).href,
+} : null;
+if (query.get("theme") === "dark") document.documentElement.classList.add("dark");
+document.querySelector("#app-name").textContent = permission.panel.name;
+// The host page is already dressed in its stylesheet when the panel asks for the design.
+if (resources) await new Promise((done, failed) => {
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: resources.css_url });
+  link.onload = done;
+  link.onerror = () => failed(new Error("The host stylesheet did not load"));
+  document.head.append(link);
+});
+
+const design = () => ({
+  mode: document.documentElement.classList.contains("dark") ? "dark" : "light",
+  tokens: Object.fromEntries(PANEL_DESIGN_TOKENS.map((name) => [name, getComputedStyle(document.documentElement).getPropertyValue(name).trim()])),
+});
+
+const host = window.__host = { status: "loading", permission, resources, states: [], requests: [], cards: [], errors: [], drops: [] };
+const key = JSON.stringify(["User0000001", BOARD, APP, permission.version]);
+let dispose;
+
+function unmount() {
+  dispose?.();
+  dispose = undefined;
+  container.replaceChildren();
+  host.frame = undefined;
+}
+
+function mount() {
+  host.status = "loading";
+  status.textContent = "loading";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts allow-forms");
+  frame.referrerPolicy = "no-referrer";
+  frame.title = permission.panel.name;
+  frame.style.cssText = "width:100%;height:100%;border:0;display:block";
+  frame.addEventListener("load", () => {
+    if (host.frame !== frame) return;
+    dispose = createPanelHost({
+      frame,
+      // What the host advertises to an app with neither connection management nor connection reads.
+      supportedOperations: ["signals.list", "resources.list", "interactions.list", "interactions.open", "runtimes.open"],
+      context: {
+        project_uid: BOARD, app_key: APP, app_version: permission.version, language,
+        binding: { uid: permission.binding_uid, revision: permission.binding_revision },
+      },
+      state: cache.get(key),
+      design: { ...design(), resources },
+      onRequest: async (operation, params) => {
+        host.requests.push({ operation, params });
+        const endpoint = { "resources.list": "resources", "signals.list": "signals" }[operation] ?? "interactions";
+        const response = await fetch(`/board/${BOARD}/apps/${APP}/panel/${endpoint}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...params, app_revision: permission.app_revision, binding_revision: permission.binding_revision }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      },
+      onState: (state) => { host.states.push(state); cache.set(key, state); },
+      onReady: () => { host.status = "ready"; status.textContent = "ready"; },
+      onClose: () => { host.status = "closed"; status.textContent = "closed"; unmount(); },
+      onError: (error) => { host.status = "error"; host.errors.push(String(error?.message ?? error)); status.textContent = "error"; unmount(); },
+    });
+  }, { once: true });
+  host.frame = frame;
+  frame.src = permission.panel.url;
+  container.append(frame);
+}
+
+// The panel's card request, handled as the host handles it: its own call to the board.
+window.addEventListener("message", async (event) => {
+  if (!host.frame || event.source !== host.frame.contentWindow) return;
+  const payload = event.data;
+  if (!payload || typeof payload !== "object" || payload.type !== "langboard:panel:create-card") return;
+  const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
+  const title = typeof payload.title === "string" ? payload.title.trim().slice(0, 300) : "";
+  const description = typeof payload.description === "string" ? payload.description.slice(0, 65536) : "";
+  const answer = (result) => host.frame?.contentWindow.postMessage({ type: "langboard:panel:create-card:result", requestId, ...result }, "*");
+  if (!title) return void answer({ ok: false, error: "Title required" });
+  try {
+    const response = await fetch(`/board/${BOARD}/apps/${APP}/panel/cards`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ app_revision: permission.app_revision, binding_revision: permission.binding_revision, title, description }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const created = await response.json();
+    host.cards.push(created.card);
+    answer({ ok: true, card: created.card });
+  } catch (error) {
+    answer({ ok: false, error: error instanceof Error ? error.message : "Failed to create card" });
+  }
+});
+
+// A Kanban column, for the card a panel item is dragged onto.
+const drop = document.querySelector("#drop");
+drop.addEventListener("dragover", (event) => event.preventDefault());
+drop.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const raw = event.dataTransfer.getData("application/x-langboard-app-card");
+  try { host.drops.push(JSON.parse(raw)); } catch { host.drops.push(null); }
+});
+
+host.remount = () => { unmount(); mount(); };
+mount();
+</script>
+</body>
+</html>

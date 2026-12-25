@@ -78,13 +78,15 @@ Node.js 22+, npm, Python 3.
 
 ```sh
 npm ci
-node --test extension/*.test.js
+node --test scripts/panel.test.mjs extension/*.test.js
+python3 scripts/sync_panel_sdk.py --check
 npm run build:extension
 python3 scripts/package_extension.py
+python3 scripts/build_package.py
 python3 scripts/validate_package.py
 ```
 
-`package_extension.py` produces `dist/extension/` and the store ZIP; `validate_package.py` is a public-data scan that must pass before any commit. Release packaging and store publication are described in [docs/chrome-deployment.md](docs/chrome-deployment.md); the SDK boundary in [docs/sdk-contract.md](docs/sdk-contract.md); the architecture and module ownership in [docs/architecture.md](docs/architecture.md).
+`package_extension.py` produces `dist/extension/` and the store ZIP; `validate_package.py` is a public-data scan that must pass before any commit. `build_package.py` builds the Langboard package with Langboard's own packager. The Langboard SDK is not kept in this repository: `scripts/sdk_artifacts.py` pins the reviewed packages a production host vendors — the panel SDK `@langboard/app-panel` 0.2.8-rc.3, the host runtime 0.1.0-rc.3 and the Python SDK 0.2.45rc15 — downloads each once into the ignored `dist/sdk/` and checks its digest. The one SDK file the package ships, `panel/sdk/index.mjs`, is a byte-for-byte copy of the panel SDK's module, which `sync_panel_sdk.py` writes and checks. `panel-preview/` runs the built package's panel in a private headless Chrome on a stand-in board page, against the files the production host publishes: `node panel-preview/check.mjs`. Release packaging and store publication are described in [docs/chrome-deployment.md](docs/chrome-deployment.md); the SDK boundary in [docs/sdk-contract.md](docs/sdk-contract.md); the architecture and module ownership in [docs/architecture.md](docs/architecture.md).
 
 Module map:
 
