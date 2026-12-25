@@ -7,13 +7,14 @@ This repository is the public Tweezer package boundary. It is intentionally inde
 - Langboard package declaration schema 2 with `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write`, and `resources.read`.
 - Shared `cards.presentation` capability with `card.presentation.v1` and the `app.tweezer.element_feedback` identity marker.
 - Explicit `card_lifecycle` policy for element feedback cards.
-- Deterministic package build and public-data scan.
+- Deterministic package build with Langboard's own packager and a public-data scan.
+- The panel SDK the package ships is the official `@langboard/app-panel` module, byte for byte, pinned with the host runtime and the Python SDK in `scripts/sdk_artifacts.py`; `scripts/panel.test.mjs` connects it to the official host runtime, and `panel-preview/check.mjs` runs the built package's panel in a private headless Chrome against the files the production host publishes.
 - Full-color store icon (`panel/assets/tweezer-icon.svg`) and a monochrome rail icon declared as `store.rail_icon`; `validate_package.py` checks that both are packaged SVGs. The package validator of Langboard/langboard #692 accepts the package, and the one on `production` before that release refuses it.
 - Public GitHub release asset.
 
 ## Extension gates
 
-- `node --test extension/*.test.js`, `npm run build:extension`, `python3 scripts/package_extension.py`, `python3 scripts/build_package.py`, `python3 scripts/validate_package.py` all pass from a clean tree.
+- `node --test scripts/panel.test.mjs extension/*.test.js`, `python3 scripts/sync_panel_sdk.py --check`, `npm run build:extension`, `python3 scripts/package_extension.py`, `python3 scripts/build_package.py`, `python3 scripts/validate_package.py` all pass from a clean tree.
 - The store ZIP has no manifest `key`; the unpacked build keeps it and shows its own ID.
 - The context menu entry, toolbar click and Ctrl/Cmd+Shift+Y open the panel and never close it on a second click; the toolbar click never closes the panel by accident.
 - Picking works by click and by dragging a rectangle. A dragged region is captured exactly as drawn with no selector, and the click the browser fires after the drag adds no second item. The full-page overview option is on by default.

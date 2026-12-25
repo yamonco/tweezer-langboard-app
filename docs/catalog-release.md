@@ -8,7 +8,7 @@ Tweezer is maintained in this public repository and consumed by Langboard throug
 - Package declaration: `manifest.json`
 - Icons: one full-color mark and one rail glyph, see below
 - MV3 source: `extension/`
-- Package build: `python3 scripts/build_package.py`
+- Package build: `python3 scripts/build_package.py` — Langboard's own packager, with the SDK pinned in `scripts/sdk_artifacts.py`
 - Extension build: `npm run build:extension`
 
 The Langboard server catalog (`OFFICIAL_APPS` in the server's `OfficialAppPackages.py`) pins the repository, one fixed asset name and the release tag; the server downloads the asset from the GitHub release, checks the asset digest and requires the package declaration to carry the same key and version. This repository does not copy Langboard server catalog code and does not depend on Goldenbase.
@@ -37,6 +37,7 @@ for size in 16 32 48 128; do rsvg-convert -w $size -h $size icon-light.svg -o ex
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
 Release `0.3.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read`.
 Release `0.3.1` declares the same capabilities and adds the rail icon to its store assets.
+Release `0.3.2` declares the same capabilities and differs from 0.3.1 in the version and in one file: it ships the panel SDK the production host runs, `@langboard/app-panel` 0.2.8-rc.3, where 0.3.1 ships the older 0.2.7 module.
 The card, its evidence files and its body images all go through the Langboard app endpoints with the
 connection credential that the native `connect_app` tool issues for the signed-in person, so the
 package declares `attachments.write` next to the card capabilities. Release `0.2.1` declared the same
@@ -57,6 +58,8 @@ It follows the key of the declaration, not the `-panel` suffix of the signal-inb
 On an instance the catalog then offers Tweezer under the official apps in the app settings, with the icons from the release, and installing it downloads this asset. An administrator who uploads `tweezer-0.3.0.zip` by hand installs the same bytes.
 
 Release `v0.3.1` (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.3.1) carries the same catalog asset name with SHA-256 `419989fd5c4d72b8707883c731bbfea35348a5d78eeeb9628a302cb88d9fd54f`, the full-color catalog icons and `tweezer-chrome-0.6.1.zip`. It is the repository's latest release since 2026-12-17. It was made latest only after Langboard/langboard #692 had been uploaded to production and the package had been accepted there, because the catalog serves whatever release is latest to every host and a host from before #692 refuses this package.
+
+Release `0.3.2` is built and not published (2026-12-26): `dist/tweezer-0.3.2.zip`, the same bytes as `langboard-app-tweezer.zip`, SHA-256 `6f8e57df96aa28f6cc074f780c48bc0e9bbf724e889b785fc4ff84c949e233fb`, written by Langboard's packager (`langboard_sdk` 0.2.45rc15) and accepted by the host's own `validate_package` from `production` with the SDK wheel it vendors there (`0.2.45rc15`). On production the board's panel shows nothing for either release at that date, for a reason of the host's own: the widget module it publishes does not export what panels need (recorded in [docs/sdk-contract.md](sdk-contract.md)), so this release changes nothing a person sees there until LangBoard corrects that.
 
 ## Administrator installation
 
@@ -114,8 +117,10 @@ again, one report went through the whole app flow on 0.3.1 and was deleted, and 
 
 ```sh
 python3 scripts/validate_package.py
-node --test extension/*.test.js
+python3 scripts/sync_panel_sdk.py --check
+node --test scripts/panel.test.mjs extension/*.test.js
 npm run build:extension
 python3 scripts/build_package.py
 python3 scripts/package_extension.py
 git diff --check
+```
