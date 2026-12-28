@@ -1,0 +1,27 @@
+name: PR Identity in Description
+
+on:
+  pull_request_target:
+    types: [edited]
+    branches: [dev, main, production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-identity-body-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-identity-body:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # This event has access to the base repository. Only run the
+          # reviewed base script and treat the PR body as data.
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check edited PR description for local identities
+        run: python3 scripts/check_commit_identity.py --body-only
