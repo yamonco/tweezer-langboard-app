@@ -7,6 +7,7 @@ import {
   currentStep,
   describeBrowser,
   describeSend,
+  describeShortfall,
   friendlyError,
   suggestTitle,
 } from "./friendly.js";
@@ -244,4 +245,21 @@ test("describeSend counts only real images and omits rows that do not apply", ()
   assert.deepEqual(describeSend({ files: [{ filename: "a.jpg", data_url: `data:image/jpeg;base64,${"A".repeat(8)}` }] }), ["고른 곳 1개의 사진"]);
   const jpg = (name) => ({ filename: name, data_url: `data:image/jpeg;base64,${"A".repeat(8)}` });
   assert.deepEqual(describeSend({ items: [{}], files: [jpg("a.jpg"), jpg("b.jpg"), jpg("c.jpg")] }), ["고른 곳 1개의 사진"]);
+});
+
+test("the result card says what went out short, in plain words, and nothing when all is on the card", () => {
+  assert.deepEqual(describeShortfall({}), []);
+  assert.deepEqual(describeShortfall({ overviewMissed: [], body: "written" }), []);
+  assert.deepEqual(describeShortfall({ overviewMissed: [{ kind: "full_page", reason: "too_large" }] }), ["전체 화면 사진을 담지 못했어요. 페이지가 너무 커요."]);
+  // Both shots missed for one reason are said once; two reasons are both named.
+  assert.deepEqual(describeShortfall({ overviewMissed: [{ kind: "viewport", reason: "page_closed" }, { kind: "full_page", reason: "page_closed" }] }), ["현재 화면·전체 화면 사진을 담지 못했어요. 고른 페이지가 닫혔어요."]);
+  assert.deepEqual(describeShortfall({ overviewMissed: [{ kind: "full_page", reason: "capture_failed" }, { kind: "viewport", reason: "no_page" }] }), ["전체 화면·현재 화면 사진을 담지 못했어요. 페이지가 응답하지 않았어요, 고른 페이지를 찾지 못했어요."]);
+  // A reason this build does not know is still said.
+  assert.deepEqual(describeShortfall({ overviewMissed: [{ kind: "full_page", reason: "from_the_future" }] }), ["전체 화면 사진을 담지 못했어요. 찍지 못했어요."]);
+  assert.deepEqual(describeShortfall({ overviewMissed: "not a list" }), []);
+  // The files are on the card but the body could not be changed to show them.
+  for (const body of ["stopped", "unbound"]) {
+    assert.deepEqual(describeShortfall({ body }), ["사진을 카드 본문에 넣지 못했어요. 카드의 첨부 파일에서 볼 수 있어요."]);
+  }
+  assert.deepEqual(describeShortfall({ body: "kept" }), []);
 });

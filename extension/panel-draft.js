@@ -4,6 +4,7 @@
 import { describeBrowser, describeSend } from "./friendly.js";
 import { formatPayloadBody } from "./report-format.js";
 import { APP_VERSION } from "./app-info.js";
+import { appDescriptionLimit, cardDescriptionLimit, noteLimit } from "./langboard.js";
 
 // The page's viewport as it was when the last element was picked; the panel's
 // own size says nothing about the page the report is about.
@@ -43,10 +44,16 @@ const overviewKind = (filename) => (filename.endsWith("-viewport.jpg") ? "viewpo
 const isRecordingVideo = (filename) => filename.endsWith("-interaction.webm");
 const isStoryboard = (filename) => filename.endsWith("-storyboard.jpg");
 
+// What the path that writes the body accepts, less the room kept for one
+// follow-up note. An app connection takes far more than the native tool, so a
+// long report keeps every fact there where the native tool would drop them.
+const bodyLimit = (mode) => (mode === "app" ? appDescriptionLimit : cardDescriptionLimit) - noteLimit;
+
 /**
  * The card body as Langboard draws it best: one A2UI surface (see
  * `formatPayloadBody`). Without `sources` it names every file; with the
  * addresses Langboard returned for those files it shows each one as an image.
+ * A shot of the page that could not be taken is said in the body.
  */
 export const draftDescription = (draft, sources = null) => formatPayloadBody({
   feedback: draft.feedback,
@@ -55,8 +62,9 @@ export const draftDescription = (draft, sources = null) => formatPayloadBody({
   recording: draft.recording,
   environment: draft.environment,
   overview: draft.overview,
+  overviewMissed: draft.overviewMissed,
   sources,
-});
+}, { limit: bodyLimit(draft.mode) });
 
 // A rectangle in page pixels, as the picker measured it. Only the edges that
 // were measured are written: a viewport has a size and no position.
@@ -166,6 +174,7 @@ export function cardMetadata(draft, { version = APP_VERSION } = {}) {
   entries.push(["tweezer.picks", String(picks.length)]);
   picks.forEach((pick, index) => entries.push([`tweezer.pick.${index + 1}`, pickMetadata(pick)]));
   if (draft.overview?.length) entries.push(["tweezer.overview", JSON.stringify(draft.overview)]);
+  if (draft.overviewMissed?.length) entries.push(["tweezer.overview_missed", JSON.stringify(draft.overviewMissed)]);
   if (draft.recording) entries.push(["tweezer.recording", JSON.stringify(draft.recording)]);
   return entries;
 }
@@ -191,16 +200,25 @@ export async function buildDraft({
     data_url: item.image.data_url,
     label: `${index + 1}번 사진`,
   }));
+  // A shot of the page that was wanted and not taken is said on the card — with
+  // why — instead of being left out without a trace.
+  const overviewMissed = [];
   if (wantOverview && items.length) {
     report?.("전체 화면 사진도 담는 중...");
-    for (const image of await captureOverview()) {
-      if (image.status === "complete" || image.status === "partial") {
+    const shots = await captureOverview();
+    for (const image of shots) {
+      if (image.status === "failed") {
+        overviewMissed.push({ kind: image.kind, reason: image.reason });
+      } else if (image.status === "complete" || image.status === "partial") {
         files.push(withRequestUuid({
           filename: `tweezer-${externalId}-${image.kind}.jpg`,
           data_url: image.data_url,
           label: image.kind === "viewport" ? "현재 화면" : "전체 화면",
         }));
       }
+    }
+    for (const kind of ["viewport", "full_page"]) {
+      if (!shots.some((image) => image.kind === kind)) overviewMissed.push({ kind, reason: "capture_failed" });
     }
   }
   for (const file of await recordingFiles(externalId)) files.push(withRequestUuid(file));
@@ -227,6 +245,7 @@ export async function buildDraft({
     feedback: details,
     evidence,
     overview,
+    overviewMissed,
     recording: recording
       ? {
         duration_ms: recording.duration_ms,

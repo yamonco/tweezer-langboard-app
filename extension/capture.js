@@ -95,6 +95,9 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
 
     if (!fullPage || !metrics || !metrics.width || !metrics.height) {
       viewportBitmap.close();
+      // The page could not be prepared for scrolling, so the whole-page shot was
+      // not taken. It is said as a failure: a caller that promised it must know.
+      if (fullPage) result.push(captureFailure("full_page", "capture_failed"));
       return result;
     }
 
@@ -174,6 +177,38 @@ async function capturePage(tab, selection, stillCurrent, { annotate = true, full
 
 const toDataUrl = (blob) => blobToDataUrl(blob);
 
+// Whether a second try can give the whole-page shot the first one could not: a
+// page that settled or answered late. A page too large, a tab the person left
+// and a capture out of memory come out the same way again.
+const SECOND_TRY = new Set(["page_changed", "capture_failed"]);
+const worthAnotherTry = (result) => (Array.isArray(result) ? result : [])
+  .some((item) => item?.kind === "full_page" && item?.status === "failed" && SECOND_TRY.has(item.reason));
+
+const webPage = (tab) => Boolean(tab?.id) && /^https?:/.test(tab.url ?? "");
+const showsPage = (tab, page) => webPage(tab) && Boolean(page) && String(tab.url).startsWith(page);
+
+/**
+ * Which tab shoots the overview of a report: the page its last pick was made
+ * on, while that page is open in the window the person is in — in the tab of
+ * the pick, or in the tab in front of them when it shows that page. `last` is
+ * that pick, `picked` its tab as Chrome holds it now (null when it is gone),
+ * `current` the tab in front of the person. Without a pick that names a tab,
+ * the tab in front of them stands. `restore` is the tab to bring the person
+ * back to, or null when they never left it; a null `tab` comes with the
+ * `reason` nothing could be shot.
+ */
+function overviewTarget({ last = null, current = null, picked = null } = {}) {
+  if (!last) return webPage(current) ? { tab: current, restore: null } : { tab: null, restore: null, reason: "no_page" };
+  const page = last.selection?.page || last.selection?.url || "";
+  const sameWindow = Boolean(picked) && current?.windowId !== undefined && picked.windowId === current.windowId;
+  if (sameWindow && showsPage(picked, page)) {
+    return { tab: picked, restore: picked.id === current.id ? null : current.id };
+  }
+  if (showsPage(current, page)) return { tab: current, restore: null };
+  const reason = !picked ? "page_closed" : !sameWindow ? "other_window" : "page_moved";
+  return { tab: null, restore: null, reason };
+}
+
 // A decoded screenshot. `viewport` is the CSS size it was taken at, so bitmap
 // pixels map back to element rectangles reported by the content script.
 async function decodeCapture(dataUrl, viewport) {
@@ -239,4 +274,6 @@ export {
   drawHighlight,
   elementCrop,
   elementHighlight,
+  overviewTarget,
+  worthAnotherTry,
 };
