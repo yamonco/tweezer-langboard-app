@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+# The panel SDK and the host runtime are read from LangBoard's private web UI repository.
+env:
+  GH_TOKEN: ${{ secrets.LANGBOARD_WEB_UI_TOKEN }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest

@@ -1,7 +1,7 @@
 // packages/protocol/internal.mjs
 var PANEL_LEGACY_OPERATIONS = Object.freeze(["signals.list", "resources.list", "interactions.list", "interactions.open", "runtimes.open"]);
 var PANEL_PROTOCOL_VERSION = 1;
-var PANEL_OPERATIONS = Object.freeze(["signals.list", "resources.list", "resources.open", "interactions.list", "interactions.open", "runtimes.open", "connections.read"]);
+var PANEL_OPERATIONS = Object.freeze(["signals.list", "resources.list", "resources.open", "interactions.list", "interactions.open", "runtimes.open", "connections.read", "cards.listowned", "cards.openowned"]);
 var encoder = new TextEncoder();
 var MAX_STATE_BYTES = 16 * 1024;
 var MAX_RESPONSE_BYTES = 128 * 1024;
@@ -26,6 +26,27 @@ function connectionReadResult(result) {
 }
 var requestId = (id) => Number.isSafeInteger(id) && id > 0;
 var onlyFields = (value, fields) => Object.keys(value).length === fields.length && fields.every((field) => Object.hasOwn(value, field));
+var cardUid = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+var cursor = (value) => value === null || typeof value === "string";
+var exactObject = (value, fields) => value !== null && typeof value === "object" && !Array.isArray(value) && onlyFields(value, fields);
+function validateRequestParams(operation, params) {
+  if (operation === "connections.read") connectionReadRequest(params);
+  if (operation === "cards.listowned" && (!exactObject(params, ["after"]) || !cursor(params.after))) {
+    throw new TypeError("Invalid owned card list request");
+  }
+  if (operation === "cards.openowned" && (!exactObject(params, ["card_uid"]) || !cardUid(params.card_uid))) {
+    throw new TypeError("Invalid owned card open request");
+  }
+}
+function validateResponseResult(operation, result) {
+  if (operation === "connections.read") connectionReadResult(result);
+  if (operation === "cards.listowned" && (!exactObject(result, ["items", "next_cursor"]) || !cursor(result.next_cursor) || !Array.isArray(result.items) || !result.items.every((item) => exactObject(item, ["uid", "title"]) && cardUid(item.uid) && typeof item.title === "string"))) {
+    throw new TypeError("Invalid owned card list result");
+  }
+  if (operation === "cards.openowned" && (!exactObject(result, ["opened"]) || result.opened !== true)) {
+    throw new TypeError("Invalid owned card open result");
+  }
+}
 function snapshot(value, maxBytes = MAX_STATE_BYTES) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError("Panel state must be a JSON object");
@@ -253,7 +274,7 @@ function createPanelHost({ frame, context, state = null, design, supportedOperat
     const response = error ? { type: "response", version: PANEL_PROTOCOL_VERSION, id, error } : { type: "response", version: PANEL_PROTOCOL_VERSION, id, result };
     try {
       const clean = snapshot(response, MAX_RESPONSE_BYTES).value;
-      if (!error && requests.get(id)?.operation === "connections.read") connectionReadResult(clean.result);
+      if (!error) validateResponseResult(requests.get(id)?.operation, clean.result);
       port1.postMessage(clean);
     } catch {
       port1.postMessage({ type: "response", version: PANEL_PROTOCOL_VERSION, id, error: "Panel request failed" });
@@ -283,7 +304,7 @@ function createPanelHost({ frame, context, state = null, design, supportedOperat
       try {
         clean = snapshot(data).value;
         if (!onlyFields(clean, ["type", "version", "id", "operation", "params"])) throw new TypeError();
-        if (clean.operation === "connections.read") connectionReadRequest(clean.params);
+        validateRequestParams(clean.operation, clean.params);
       } catch {
         respond(data.id, null, "Invalid panel request");
         return;
@@ -490,7 +511,7 @@ function connectPanel({ expectedHostOrigin, onShow, onDispose }) {
             if (nextRequestId >= Number.MAX_SAFE_INTEGER) throw new Error("Panel request IDs exhausted");
             const id = ++nextRequestId;
             const message = snapshot({ type: "request", version: PANEL_PROTOCOL_VERSION, id, operation, params }).value;
-            if (operation === "connections.read") connectionReadRequest(message.params);
+            validateRequestParams(operation, message.params);
             const request = { operation, resolve: resolveRequest, reject: rejectRequest, timer: void 0 };
             requests.set(id, request);
             request.timer = setTimeout(() => {
@@ -541,7 +562,7 @@ function connectPanel({ expectedHostOrigin, onShow, onDispose }) {
             clean = snapshot(data, MAX_RESPONSE_BYTES).value;
             const field = Object.hasOwn(clean, "error") ? "error" : "result";
             if (!onlyFields(clean, ["type", "version", "id", field]) || field === "error" && !REQUEST_ERRORS.includes(clean.error)) throw new TypeError();
-            if (field === "result" && request.operation === "connections.read") connectionReadResult(clean.result);
+            if (field === "result") validateResponseResult(request.operation, clean.result);
           } catch {
             clean = { error: "Invalid panel response" };
             try {
@@ -584,9 +605,20 @@ function connectPanel({ expectedHostOrigin, onShow, onDispose }) {
     target.addEventListener("message", bootstrap);
   });
 }
+function writeCardDrag(session, transfer, { title, description = "" }) {
+  const key = session.context?.app_key;
+  if (session.signal.aborted || typeof key !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(key) || typeof title !== "string" || !title.trim() || typeof description !== "string") {
+    throw new TypeError("Invalid panel card drag");
+  }
+  const payload = { app_key: key, title: title.trim().slice(0, 300), description: description.slice(0, 65536) };
+  transfer.effectAllowed = "copy";
+  transfer.setData("application/x-langboard-app-card", JSON.stringify(payload));
+  transfer.setData("text/plain", payload.title);
+}
 export {
   PANEL_DESIGN_TOKENS,
   PanelStateCache,
   connectPanel,
-  createPanelHost
+  createPanelHost,
+  writeCardDrag
 };

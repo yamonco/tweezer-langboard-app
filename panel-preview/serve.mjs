@@ -8,7 +8,7 @@
 // deployment — with the official runtime pinned in scripts/sdk_artifacts.py, so the
 // panel can be exercised without a Langboard account.
 //
-//   node panel-preview/serve.mjs [--zip dist/tweezer-0.3.2.zip] [--assets dist/sdk/prod-assets]
+//   node panel-preview/serve.mjs [--zip dist/tweezer-0.3.3.zip] [--assets dist/sdk/prod-assets]
 //
 // `--assets` holds the widget module and stylesheet of a real host with a manifest naming
 // them; panel-preview/check.mjs mirrors them from production. Without them the panel

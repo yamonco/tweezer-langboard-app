@@ -1,6 +1,6 @@
 // Runs this package's panel in a real Chrome against the host production runs.
 //
-//   node panel-preview/check.mjs [--zip dist/tweezer-0.3.2.zip] [--host https://langboard.yamon.io]
+//   node panel-preview/check.mjs [--zip dist/tweezer-0.3.3.zip] [--host https://langboard.yamon.io]
 //                               [--language ko] [--theme light] [--widgets auto]
 //                               [--json dist/panel-check.json] [--png dist/panel-check.png]
 //
@@ -112,8 +112,19 @@ async function openChrome() {
       frames.add(params.sessionId);
       void browser.send("Runtime.enable", {}, params.sessionId).catch(() => {});
     }
-    if (method === "Target.detachedFromTarget") frames.delete(params.sessionId);
-    if (method === "Runtime.executionContextCreated") contexts.set(`${sessionId}:${params.context.id}`, { sessionId, ...params.context });
+    if (method === "Target.detachedFromTarget") {
+      // A frame that navigates from its first empty document to the panel page is attached
+      // twice: the first session goes away, and its context with it.
+      frames.delete(params.sessionId);
+      for (const key of [...contexts.keys()]) if (key.startsWith(`${params.sessionId}:`)) contexts.delete(key);
+    }
+    if (method === "Runtime.executionContextCreated") {
+      // A frame shows one default context at a time: the document it holds now.
+      if (params.context.auxData?.isDefault) {
+        for (const key of [...contexts.keys()]) if (key.startsWith(`${sessionId}:`) && contexts.get(key).auxData?.isDefault) contexts.delete(key);
+      }
+      contexts.set(`${sessionId}:${params.context.id}`, { sessionId, ...params.context });
+    }
     if (method === "Runtime.executionContextDestroyed") contexts.delete(`${sessionId}:${params.executionContextId}`);
     if (method === "Runtime.executionContextsCleared") for (const key of [...contexts.keys()]) if (key.startsWith(`${sessionId}:`)) contexts.delete(key);
     if (method === "Runtime.exceptionThrown") console_.push(`exception: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
@@ -130,7 +141,8 @@ async function openChrome() {
   const page = (expression) => evaluate(browser, sessionId, expression);
   // An expression in the panel's frame: the default context of the frame attached last.
   const frame = async (expression) => {
-    const context = [...contexts.values()].filter((item) => frames.has(item.sessionId) && item.auxData?.isDefault).at(-1);
+    const session = [...frames].at(-1);
+    const context = [...contexts.values()].filter((item) => item.sessionId === session && item.auxData?.isDefault).at(-1);
     if (!context) {
       // A panel that cannot start says why as text and disposes itself; the host then takes its frame away.
       const state = await page("({ status: window.__host?.status, attached: window.__host?.frame?.isConnected ?? null, errors: window.__host?.errors ?? [] })");
@@ -139,8 +151,24 @@ async function openChrome() {
     }
     return evaluate(browser, context.sessionId, expression, { contextId: context.id });
   };
+  // What the panel's frame holds when a check fails: the frames attached, their default
+  // contexts, and the document each one shows.
+  const diagnose = async () => {
+    const lines = [`frames attached: ${frames.size}; contexts: ${contexts.size}`];
+    for (const context of contexts.values()) {
+      lines.push(`  context ${context.id} session ${context.sessionId.slice(0, 8)} origin ${context.origin} default ${Boolean(context.auxData?.isDefault)} frame ${JSON.stringify(context.auxData?.frameId ?? null)}`);
+      if (!frames.has(context.sessionId) || !context.auxData?.isDefault) continue;
+      try {
+        lines.push("    " + await evaluate(browser, context.sessionId, "location.href + ' | ' + document.readyState + ' | children ' + (document.body?.children.length ?? -1) + ' | h1 ' + (document.querySelector('h1')?.textContent ?? 'none')", { contextId: context.id }));
+      } catch (error) {
+        lines.push(`    (not readable: ${error.message})`);
+      }
+    }
+    lines.push(`  host: ${await page("JSON.stringify({ status: window.__host?.status, frames: document.querySelectorAll('iframe').length, errors: window.__host?.errors ?? [] })")}`);
+    return lines.join("\n");
+  };
   return {
-    console: console_, page, frame,
+    console: console_, page, frame, diagnose,
     open: async (url) => {
       await browser.send("Page.navigate", { url }, sessionId);
       await until(() => page("document.readyState === 'complete' && Boolean(window.__host)"), "the board page");
@@ -189,6 +217,8 @@ const check = async (name, run) => {
     console.log(`ok    ${name}: ${report.checks.at(-1).detail}`);
   } catch (error) {
     failed = true;
+    // A check that read the panel's frame and found it not drawn says what the frame holds.
+    if (/undefined|no field|no button|timed out waiting for the (queue|created)/.test(error.message) && chrome) console.log(`      ${String(await chrome.diagnose()).replaceAll("\n", "\n      ")}`);
     report.checks.push({ name, ok: false, detail: error.message });
     console.log(`FAIL  ${name}: ${error.message}`);
   }
@@ -236,7 +266,8 @@ try {
     return `ready under @langboard/host-runtime ${report.host_runtime_sdk.version}, package ${host.package.version}`;
   });
   await check("the panel is drawn with the host's widgets and design", async () => {
-    const seen = await chrome.frame(`(() => ({
+    // The host is ready a moment before the panel's first paint.
+    const seen = await until(() => chrome.frame(`(() => ({
       title: document.querySelector("h1")?.textContent,
       fields: ["url", "selector", "elementText", "title", "note"].filter((name) => !document.querySelector('[name="' + name + '"]')),
       buttons: [...document.querySelectorAll("button")].map((button) => button.textContent.trim()),
@@ -244,7 +275,7 @@ try {
       background: getComputedStyle(document.body).backgroundColor,
       token: document.documentElement.style.getPropertyValue("--background"),
       stylesheet: Boolean(document.querySelector("link[rel=stylesheet]")),
-    }))()`);
+    }))()`).then((value) => (value.title === "Tweezer" ? value : null)).catch(() => null), "the panel to be drawn");
     expect(seen.title === "Tweezer", `title ${JSON.stringify(seen.title)}`);
     expect(!seen.fields.length, `fields missing: ${seen.fields.join(", ")}`);
     expect(seen.buttons.includes(labels.queue) && seen.buttons.includes(labels.submit), `buttons ${JSON.stringify(seen.buttons)}`);

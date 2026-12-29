@@ -37,7 +37,8 @@ for size in 16 32 48 128; do rsvg-convert -w $size -h $size icon-light.svg -o ex
 The package key is `tweezer` (the official name; an earlier instance had it installed as `twizzer`).
 Release `0.3.0` declares `panels.render`, `cards.create`, `cards.read`, `cards.presentation`, `attachments.write` and `resources.read`.
 Release `0.3.1` declares the same capabilities and adds the rail icon to its store assets.
-Release `0.3.2` declares the same capabilities and differs from 0.3.1 in the version and in one file: it ships the panel SDK the production host runs, `@langboard/app-panel` 0.2.8-rc.3, where 0.3.1 ships the older 0.2.7 module.
+Release `0.3.2` declares the same capabilities and differs from 0.3.1 in the version and in one file: it ships the panel SDK the production host ran until 2026-12-25, `@langboard/app-panel` 0.2.8-rc.3, where 0.3.1 ships the older 0.2.7 module.
+Release `0.3.3` declares the same capabilities and ships the panel SDK production runs since, `@langboard/app-panel` 0.2.8-rc.4, with `@langboard/host-runtime` 0.1.0-rc.4 for its checks.
 The card, its evidence files and its body images all go through the Langboard app endpoints with the
 connection credential that the native `connect_app` tool issues for the signed-in person, so the
 package declares `attachments.write` next to the card capabilities. Release `0.2.1` declared the same
@@ -60,6 +61,8 @@ On an instance the catalog then offers Tweezer under the official apps in the ap
 Release `v0.3.1` (https://github.com/yamonco/tweezer-langboard-app/releases/tag/v0.3.1) carries the same catalog asset name with SHA-256 `419989fd5c4d72b8707883c731bbfea35348a5d78eeeb9628a302cb88d9fd54f`, the full-color catalog icons and `tweezer-chrome-0.6.1.zip`. It is the repository's latest release since 2026-12-17. It was made latest only after Langboard/langboard #692 had been uploaded to production and the package had been accepted there, because the catalog serves whatever release is latest to every host and a host from before #692 refuses this package.
 
 Release `0.3.2` is built and not published (2026-12-26): `dist/tweezer-0.3.2.zip`, the same bytes as `langboard-app-tweezer.zip`, SHA-256 `6f8e57df96aa28f6cc074f780c48bc0e9bbf724e889b785fc4ff84c949e233fb`, written by Langboard's packager (`langboard_sdk` 0.2.45rc15) and accepted by the host's own `validate_package` from `production` with the SDK wheel it vendors there (`0.2.45rc15`). On production the board's panel showed nothing for either release at that date, for a reason of the host's own: the widget module it published did not export what panels need (recorded in [docs/sdk-contract.md](sdk-contract.md)). LangBoard corrected it by 2026-12-29, when production publishes a module with every name under the panel SDK `0.2.8-rc.4`; against it this package's panel passes every check but the one that compares SDK versions, as this release ships `0.2.8-rc.3`.
+
+Release `0.3.3` is built on 2026-12-29: `dist/tweezer-0.3.3.zip`, the same bytes as `langboard-app-tweezer.zip`, SHA-256 `d561ebc587c3befb3f90b019c963035914e003c1398fc5c0749192a1d769958f`, written by Langboard's packager (`langboard_sdk` 0.2.45rc15). Its panel module is the one production reports (`8a9d085e…`), and `panel-preview/check.mjs --widgets published` passes all nine checks against production's published module in Korean and English, light and dark ([docs/sdk-contract.md](sdk-contract.md)). The package workflow reads the rc.4 archives from LangBoard's private web UI repository and so needs a token that can read it, `GH_TOKEN`.
 
 ## Administrator installation
 
