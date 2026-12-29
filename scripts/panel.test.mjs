@@ -68,7 +68,7 @@ async function mount(t, { binding = true, state = null, dark = false, supportedO
   const dispose = runtime.createPanelHost({
     frame,
     supportedOperations,
-    context: { project_uid: "Board000001", app_key: "tweezer", app_version: "0.3.2", language: "ko", ...(binding ? { binding: { uid: "Binding0001", revision: "b".repeat(64) } } : {}) },
+    context: { project_uid: "Board000001", app_key: "tweezer", app_version: "0.3.3", language: "ko", ...(binding ? { binding: { uid: "Binding0001", revision: "b".repeat(64) } } : {}) },
     state,
     design: { mode: dark ? "dark" : "light", tokens: tokens(!dark) },
     onState: (next) => seen.states.push(next),
