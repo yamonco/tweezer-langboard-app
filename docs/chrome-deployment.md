@@ -159,8 +159,12 @@ identity and ratings.
    `baeabdb2c9cea90487a2cbf56e7c4b75d140691142aa6fd5024445ea8c59d2ab`, and
    the store package `dist/tweezer-chrome-0.7.2-store.zip`, SHA-256
    `ac3d1473010ab48a1883ae9f4908321fbcce51b9b918e442ceac80be11a809bc`, with
-   the permissions, icons and listing of 0.7.1. Not uploaded, and not run
-   against production.
+   the permissions, icons and listing of 0.7.1. It was uploaded to the
+   existing item on 2026-12-29 — the draft read version 0.7.2 with the
+   permissions of 0.7.1 — and submitted for review the same day, set to
+   publish by itself; the dashboard shows it as 검토 대기 중. Until it passes,
+   0.7.1 stays live. It has not been run against production from the
+   extension itself.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
