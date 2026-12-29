@@ -149,6 +149,18 @@ identity and ratings.
    dashboard showed version 0.7.1 as the draft, with the permissions of 0.6.2
    — and submitted for review, set to publish by itself; until it passes,
    0.6.2 stays live.
+   0.7.2 answers the review board's issue of 2026-12-28, pictures and facts
+   missing from a card ([acceptance](acceptance.md)): a follow-up note on an
+   app-owned card no longer cuts the body at 16,000 characters, a long report
+   keeps every fact on the app path, the card's own metadata goes through the
+   app connection, and the overview is shot in the tab of the picks and said
+   on the result card when it could not be taken. Built on 2026-12-29 —
+   `dist/tweezer-chrome-0.7.2.zip`, SHA-256
+   `baeabdb2c9cea90487a2cbf56e7c4b75d140691142aa6fd5024445ea8c59d2ab`, and
+   the store package `dist/tweezer-chrome-0.7.2-store.zip`, SHA-256
+   `ac3d1473010ab48a1883ae9f4908321fbcce51b9b918e442ceac80be11a809bc`, with
+   the permissions, icons and listing of 0.7.1. Not uploaded, and not run
+   against production.
 2. **Store listing**: paste the 0.6.0 copy from
    [docs/store-listing.md](store-listing.md) — Korean summary and detailed
    description, English variant for the English locale, screenshots of the real
@@ -238,6 +250,10 @@ from a closed panel. Sign in again if the user OAuth session expires.
 | A pick has few details in the card | A dragged region has a size, a place and a section by design, and nothing that names an element. An element tells what the page says of it: one with no id, name, label or test id has less to say. The card's own metadata (`tweezer.pick.N`) keeps the rest, within LangBoard's 4,000 characters per entry, leaving out the least important facts first. |
 | Element picker does not start | Use an `http` or `https` page, reload it and check host permission. |
 | One preview is missing | Re-select the element. A partial or failed capture is never complete. |
+| A card lost its later picks, its environment or its full-page picture after a follow-up note | Fixed in 0.7.2. Before it, a note added through "이어서 설명 보내기" on an app-owned card of four or more picks wrote back the first 16,000 characters of the body and the note: the host answers a body in windows and 0.7.1 read one. Update the extension; the card cannot be repaired from here. |
+| A card of many picks shows fewer facts, or lines instead of the layout | The body is held to 32,000 characters by the native tool: from eight picks the least important facts are left out and from twelve it is written as lines. Since 0.7.2 a card sent through the app connection keeps every fact up to 100,000 characters; send to a board that takes the app's cards. |
+| The full-page picture is not on the card | Since 0.7.2 the result card says when it could not be taken and why — a page too large, one that changed under the capture, the picked tab closed or moved to another address. The body says the same under "전체 화면". Before 0.7.2 it was left out without a word, and shot of whatever tab was in front at 보내기. |
+| The card has no `tweezer.*` metadata of its picks | On an app-owned card the facts are written through the app connection since 0.7.2, which needs a LangBoard host from 2026-12-26; on an older host, or a board that refuses it there, they go through the person's own session and need `card_update` on the board. Where neither writes, the facts are in the body alone. |
 | Card exists but upload is pending | Keep the panel open and retry attachment readback. Do not create a second card first. |
 | Session expired | Sign in again to the same API origin. The draft request identity remains the reconciliation key. |
 | Setup link does nothing | Confirm the link uses the installed ID (`chrome.runtime.id`); the store build uses `ipfidfcpmmjbeeejfiidbalbaholffio`. |
