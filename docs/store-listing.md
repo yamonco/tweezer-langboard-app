@@ -54,8 +54,9 @@ connection, the card's own facts of each pick are written through that
 connection too, and when the full-page picture cannot be taken the result says
 so instead of leaving it out. `dist/tweezer-chrome-0.7.2-store.zip`, SHA-256
 `ac3d1473010ab48a1883ae9f4908321fbcce51b9b918e442ceac80be11a809bc`, was built
-on 2026-12-29 with the listing copy, icon and permissions of 0.7.1, and has not
-been uploaded.
+on 2026-12-29 with the listing copy, icon and permissions of 0.7.1, uploaded to
+the existing item and submitted for review that day, set to publish by itself.
+Until it passes, 0.7.1 stays live.
 
 ## 1. Summary (manifest description, max 132 characters)
 
