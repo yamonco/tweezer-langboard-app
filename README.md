@@ -100,7 +100,8 @@ Module map:
 | `extension/langboard.js` | OAuth PKCE with refresh, MCP client, app endpoints, card-description markdown, body images, card metadata. |
 | `extension/auth-store.js` | The kept sign-in: `chrome.storage.local` record closed to content scripts, and the lock every panel window renews under. |
 | `extension/panel-draft.js` | The frozen draft: files, the evidence each file belongs to, body with images, card metadata, confirm summary. |
-| `extension/report-format.js` | The card body: an A2UI layout of the request and of each pick's facts, the pictures between them, plain Markdown as the last resort. |
+| `extension/report-format.js` | The card body: an A2UI layout of the request and of each pick's facts, the pictures between them, plain Markdown as the last resort, under the limit of the path that writes it. |
+| `extension/app-card.js` | The finishing writes of an app-owned card — the body with every file as an image, then its own metadata — and what each refusal leaves behind. |
 | `extension/board-memory.js` | The board last used on a LangBoard, in all and per site (`chrome.storage.local`). |
 | `extension/speech.js` | Dictation (webkitSpeechRecognition) and spoken read-back (speechSynthesis). |
 | `extension/mic-permission.js` | One-time microphone permission: state check, permission-tab page logic, result messages. |

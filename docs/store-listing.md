@@ -1,10 +1,10 @@
-# Chrome Web Store listing — Tweezer 0.7.1
+# Chrome Web Store listing — Tweezer 0.7.2
 
 Ready-to-paste material for the existing public item
 `ipfdfcpmmjbeeejfiidbalbaholffio`
 (https://chromewebstore.google.com/detail/ipfidfcpmmjbeeejfiidbalbaholffio).
 Listing language 한국어, category 워크플로 및 계획. The store package ready for
-upload is `dist/tweezer-chrome-0.7.1-store.zip` (no manifest key — the store
+upload is `dist/tweezer-chrome-0.7.2-store.zip` (no manifest key — the store
 keeps the existing ID); its listing copy is the one submitted with 0.6.0. Only
 claim what the code does; see the facts in [security](security.md).
 
@@ -48,6 +48,14 @@ it is. `dist/tweezer-chrome-0.7.1-store.zip`, SHA-256
 on 2026-12-22 with the listing icon and copy of 0.6.2 and the test instructions
 saved on 2026-12-18, and was uploaded to the existing item and submitted for
 review that day, set to publish by itself; until it passes, 0.6.2 stays live.
+0.7.2 keeps a card whole: a follow-up note no longer cuts a card of several
+picks short, a long report keeps every fact when it goes through the app
+connection, the card's own facts of each pick are written through that
+connection too, and when the full-page picture cannot be taken the result says
+so instead of leaving it out. `dist/tweezer-chrome-0.7.2-store.zip`, SHA-256
+`ac3d1473010ab48a1883ae9f4908321fbcce51b9b918e442ceac80be11a809bc`, was built
+on 2026-12-29 with the listing copy, icon and permissions of 0.7.1, and has not
+been uploaded.
 
 ## 1. Summary (manifest description, max 132 characters)
 
