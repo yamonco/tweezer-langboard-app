@@ -60,14 +60,36 @@ const imageLine = (attachment, sources, alt) => {
   return url ? `![${alt}](${url})` : "";
 };
 
+const shotName = (kind) => (kind === "viewport" ? "현재 화면" : "전체 화면");
+
+// Why a shot of the page could not be taken, in words a reader of the card
+// understands. A shot that was wanted and not taken is said, never left out.
+const MISSED_SHOT_REASONS = {
+  too_large: "페이지가 너무 커요",
+  page_changed: "찍는 동안 페이지가 바뀌었어요",
+  tab_inactive: "찍는 동안 다른 탭으로 이동했어요",
+  capture_failed: "페이지가 응답하지 않았어요",
+  memory_limit: "사진이 너무 커요",
+  page_closed: "고른 페이지가 닫혔어요",
+  page_moved: "고른 페이지가 다른 주소로 이동했어요",
+  other_window: "고른 페이지가 다른 창에 있어요",
+  no_page: "고른 페이지를 찾지 못했어요",
+};
+export const missedShotReason = (reason) => MISSED_SHOT_REASONS[reason] ?? "찍지 못했어요";
+const missedShots = (list) => (Array.isArray(list) ? list : [])
+  .filter((shot) => shot && typeof shot === "object")
+  .map((shot) => ({ kind: shot.kind, reason: missedShotReason(shot.reason) }));
+
 /**
  * Describe a card built from a payload: one section per picked element, in the
  * order the items are attached, each with its comment and attachment name.
  * `sources` maps an attachment name to the file address Langboard returned;
- * every file it knows is shown in the body as an image.
+ * every file it knows is shown in the body as an image. `overviewMissed` names
+ * the shots of the page that were wanted and could not be taken.
  */
-export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], sources = null } = {}) {
+export function formatPayloadMarkdown({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], overviewMissed = [], sources = null } = {}) {
   const parts = [];
+  const missed = missedShots(overviewMissed);
   const trimmed = String(feedback ?? "").trim();
   if (trimmed) {
     parts.push(trimmed);
@@ -88,10 +110,11 @@ export function formatPayloadMarkdown({ feedback = "", items = [], actions = [],
     });
     parts.push([`### 선택한 요소 ${items.length}개`, ...blocks].join("\n\n"));
   }
-  if (Array.isArray(overview) && overview.length) {
-    const shots = overview
-      .map(({ kind, attachment } = {}) => imageLine(attachment, sources, kind === "viewport" ? "현재 화면" : "전체 화면"))
-      .filter(Boolean);
+  if (Array.isArray(overview) && overview.length || missed.length) {
+    const shots = [
+      ...overview.map(({ kind, attachment } = {}) => imageLine(attachment, sources, shotName(kind))).filter(Boolean),
+      ...missed.map((shot) => `- **${shotName(shot.kind)}**: 담지 못했어요 (${shot.reason})`),
+    ];
     if (shots.length) parts.push(["### 전체 화면", ...shots].join("\n\n"));
   }
   if (recording && Number.isFinite(recording.duration_ms)) {
@@ -131,8 +154,10 @@ export function formatPayloadMarkdown({ feedback = "", items = [], actions = [],
 // which it fetches with the person's sign-in, while a picture that an A2UI
 // component asks for is refused like any private file.
 
-// The limits are Langboard's: 32,000 characters for a card description, of which
-// one follow-up note of 4,000 must still fit, and 64 KiB of UTF-8 for a surface.
+// The limits are Langboard's: a card description takes 32,000 characters through
+// the native tool and 100,000 through an app connection, of which one follow-up
+// note of 4,000 must still fit, and a surface takes 64 KiB of UTF-8. BODY_LIMIT
+// is the native one; a caller whose path takes more passes its own limit.
 const A2UI_CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 const BODY_LIMIT = 32000 - 4000;
 const SURFACE_LIMIT = 64 * 1024;
@@ -226,7 +251,6 @@ const LABEL_SOURCES = {
   label: "label 태그", legend: "legend", title: "title 속성", "aria-labelledby": "aria-labelledby",
   "aria-label": "aria-label", alt: "alt", placeholder: "placeholder",
 };
-const shotName = (kind) => (kind === "viewport" ? "현재 화면" : "전체 화면");
 
 // What a pick is called: its visible text, or else its label; a whole page or a dragged region by its kind.
 const pickHeadline = (selection = {}) => (NAMED_PICKS[selection.tag]
@@ -320,7 +344,7 @@ const flowLines = (actions) => actions.slice(-25).map((item) => {
 // detail (`details` components), and the pictures as Markdown — `between` the
 // two surfaces, and `after` the last. Every fact is written in `grid` form, or
 // keeping only the facts ranked `floor` and above.
-const reportParts = ({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], sources = null } = {}, grid, floor) => {
+const reportParts = ({ feedback = "", items = [], actions = [], recording = null, environment: env = null, overview = [], overviewMissed = [], sources = null } = {}, grid, floor) => {
   const b = surface();
   const lead = [];
   const details = [];
@@ -358,6 +382,13 @@ const reportParts = ({ feedback = "", items = [], actions = [], recording = null
       b.text(unnamed.map((file) => `- ${file.label}: ${code(file.attachment)}`).join("\n"), "caption"),
     ])));
   }
+  const missed = missedShots(overviewMissed);
+  if (missed.length) {
+    details.push(b.card(b.column([
+      b.text(`**${missed.some((shot) => shot.kind === "full_page") ? "전체 화면" : "현재 화면"} 사진을 담지 못했어요**`),
+      b.text(missed.map((shot) => `- ${shotName(shot.kind)}: ${plain(shot.reason)}`).join("\n"), "caption"),
+    ])));
+  }
   if (recording && Number.isFinite(recording.duration_ms)) {
     const seconds = (recording.duration_ms / 1000).toFixed(1);
     details.push(b.card(b.column([
@@ -391,13 +422,14 @@ const reportParts = ({ feedback = "", items = [], actions = [], recording = null
   };
 };
 
-// Whether the body fits Langboard, and whether each surface is whole: its fence
-// opens and closes once, so three backticks stand nowhere inside it.
-const fits = (body, blocks) => body.length <= BODY_LIMIT
+// Whether the body fits Langboard under the limit of the path that writes it,
+// and whether each surface is whole: its fence opens and closes once, so three
+// backticks stand nowhere inside it.
+const fits = (body, blocks, limit) => body.length <= limit
   && blocks.every((block) => bytes(block) <= SURFACE_LIMIT && (block.match(/```/g) ?? []).length === 2);
 
-// The body in one of its forms, or "" when that would not fit.
-const bodyIn = (report, grid, floor) => {
+// The body in one of its forms, or "" when that would not fit under `limit`.
+const bodyIn = (report, grid, floor, limit) => {
   const { components, lead, details, between, after } = reportParts(report, grid, floor);
   if (!lead.length && !details.length) return "";
   const blocks = [];
@@ -413,7 +445,7 @@ const bodyIn = (report, grid, floor) => {
     blocks.push(fencedSurface("tweezer_report", [...lead, ...details], components));
     text = blocks[0];
   }
-  return fits(text, blocks) ? [text, split ? "" : between, after].filter(Boolean).join("\n\n") : "";
+  return fits(text, blocks, limit) ? [text, split ? "" : between, after].filter(Boolean).join("\n\n") : "";
 };
 
 /**
@@ -421,10 +453,12 @@ const bodyIn = (report, grid, floor) => {
  * between them as Markdown images. A report too large for it — many picks, long
  * text — is written with fewer facts, then as lines, and at last as plain
  * Markdown (`formatPayloadMarkdown`), which every host shows the same way.
+ * `limit` is what the path that writes the body accepts: an app connection
+ * takes far more than the native tool, and every fact of a long report stays.
  */
-export function formatPayloadBody(report) {
+export function formatPayloadBody(report, { limit = BODY_LIMIT } = {}) {
   for (const [grid, floor] of [[true, 0], [true, 7], [false, 0], [false, 7]]) {
-    const body = bodyIn(report, grid, floor);
+    const body = bodyIn(report, grid, floor, limit);
     if (body) return body;
   }
   return formatPayloadMarkdown(report);

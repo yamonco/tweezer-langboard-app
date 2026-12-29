@@ -2,6 +2,7 @@
 // script. Pure functions only: no DOM and no chrome APIs, safe to import under
 // plain Node. The Korean copy is what an elderly, non-technical user actually
 // reads, so it stays short, polite and free of jargon.
+import { missedShotReason } from "./report-format.js";
 
 const SENTENCE_END = /(?:요[.!?]|습니다|니다|에요|해요|해 주세요)(?=\s|$)/;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
@@ -243,4 +244,19 @@ export function describeSend({
   const browser = String(browserText ?? "").trim();
   if (browser) rows.push(`브라우저 정보: ${browser}`);
   return rows;
+}
+
+// What the result card says about a report that went out short. Nothing is
+// said while everything the person was shown is on the card.
+export function describeShortfall({ overviewMissed = [], body = "written" } = {}) {
+  const notes = [];
+  const missed = (Array.isArray(overviewMissed) ? overviewMissed : []).filter((shot) => shot && typeof shot === "object");
+  if (missed.length) {
+    const shots = [...new Set(missed.map((shot) => (shot.kind === "viewport" ? "현재 화면" : "전체 화면")))].join("·");
+    const why = [...new Set(missed.map((shot) => missedShotReason(shot.reason)))].join(", ");
+    notes.push(`${shots} 사진을 담지 못했어요. ${why}.`);
+  }
+  // The files are on the card, only the body could not be changed to show them.
+  if (body === "stopped" || body === "unbound") notes.push("사진을 카드 본문에 넣지 못했어요. 카드의 첨부 파일에서 볼 수 있어요.");
+  return notes;
 }

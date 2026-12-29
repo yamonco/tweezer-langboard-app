@@ -1143,3 +1143,52 @@ test("payload markdown renders the environment block last and typed values when 
   assert.match(partial, /- \*\*브라우저\*\*: Safari/);
   assert.doesNotMatch(partial, /- \*\*화면\*\*/);
 });
+
+test("an app card's body is read window by window until the host names no next one", async (context) => {
+  const offsets = [];
+  context.mock.method(globalThis, "fetch", async (url) => {
+    const offset = Number(new URL(url).searchParams.get("offset"));
+    offsets.push(offset);
+    // The host's window: content, the whole text's length, the next window, the revision of the whole text.
+    return Response.json({ card_uid: "Card0000001", description: { content: "본문".repeat(4000).slice(offset, offset + 5000), total_chars: 8000, next_offset: offset === 0 ? 5000 : null, revision: "e".repeat(64) } });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  assert.deepEqual(await session.readAppCardDescription("fixture-token", "Board000001", "Card0000001"), { content: "본문".repeat(4000), revision: "e".repeat(64) });
+  assert.deepEqual(offsets, [0, 5000]);
+  // A body past every window is refused rather than read in part.
+  context.mock.restoreAll();
+  context.mock.method(globalThis, "fetch", async (url) => Response.json({ description: { content: "x".repeat(16000), next_offset: Number(new URL(url).searchParams.get("offset")) + 16000, revision: "e".repeat(64) } }));
+  await assert.rejects(session.readAppCardDescription("fixture-token", "Board000001", "Card0000001"), (error) => error.code === "description_too_long");
+  await assert.rejects(session.readAppCardDescription("fixture-token", "Board1", "Card0000001"), (error) => error.code === "invalid_uid");
+});
+
+test("card metadata goes to the app endpoint under the app credential alone, one entry per call", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    requests.push({ url: String(url), method: options.method, headers: options.headers, body: options.body });
+    const body = JSON.parse(options.body);
+    return Response.json({ key: body.key, value: body.value, total_chars: body.value.length, truncated: false });
+  });
+  const session = new LangboardSession("https://board.example", null, null);
+  const entries = [["tweezer.pick.1", JSON.stringify({ selector: "#login" })], ["tweezer.picks", "1"]];
+  assert.deepEqual(await session.saveAppCardMetadata("fixture-token", "Board000001", "Card0000001", entries), { saved: 2 });
+  assert.deepEqual(requests.map((request) => [request.method, request.url, request.headers.Authorization]), [
+    ["PUT", "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/metadata", "Bearer fixture-token"],
+    ["PUT", "https://board.example/apps/v1/boards/Board000001/cards/Card0000001/metadata", "Bearer fixture-token"],
+  ]);
+  assert.deepEqual(requests.map((request) => JSON.parse(request.body)), [{ key: "tweezer.pick.1", value: entries[0][1] }, { key: "tweezer.picks", value: "1" }]);
+  // Entries Langboard would refuse are not sent; a refused credential is the app's, never the sign-in's.
+  requests.length = 0;
+  assert.deepEqual(await session.saveAppCardMetadata("fixture-token", "Board000001", "Card0000001", { "system.internal": "x", "tweezer.note": "남겨 둔 말" }), { saved: 1 });
+  context.mock.restoreAll();
+  context.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Unauthorized" }, { status: 401 }));
+  await assert.rejects(session.saveAppCardMetadata("fixture-token", "Board000001", "Card0000001", entries), (error) => error.code === "app_credential");
+  // A host from before the endpoint answers "unsupported", so the caller may write natively.
+  context.mock.restoreAll();
+  context.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Not Found" }, { status: 404 }));
+  await assert.rejects(session.saveAppCardMetadata("fixture-token", "Board000001", "Card0000001", entries), (error) => error.code === "unsupported");
+  // A receipt that names another entry is an unknown outcome, never counted as written.
+  context.mock.restoreAll();
+  context.mock.method(globalThis, "fetch", async () => Response.json({ key: "tweezer.other", value: "x" }));
+  await assert.rejects(session.saveAppCardMetadata("fixture-token", "Board000001", "Card0000001", entries), (error) => error.code === "unknown_mutation");
+});

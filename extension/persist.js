@@ -14,7 +14,8 @@ const DRAFT_KEYS = ["title", "details", "board", "column", "priority"];
 const IMAGE_PREFIX = "data:image/";
 // Fields the editor and markdown renderer actually read; anything else saved by
 // an older build is stripped on load instead of leaking into the live panel.
-const ITEM_KEYS = ["id", "selection", "comment", "source", "crop", "highlight", "shapes", "image", "sourceDropped"];
+// `tabId` is the tab of the pick: the overview of the report is shot there.
+const ITEM_KEYS = ["id", "tabId", "selection", "comment", "source", "crop", "highlight", "shapes", "image", "sourceDropped"];
 
 // Fallback for browsers without chrome.storage.session: the snapshot then only
 // lives as long as this module, which is still better than losing it outright.

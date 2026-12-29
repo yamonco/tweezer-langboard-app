@@ -195,3 +195,37 @@ test("a body with nothing to draw is the placeholder, and a request alone is one
   const [surface] = surfacesOf(only);
   assert.deepEqual(textsOf(surface), ["요청 내용", "요청만 있습니다."]);
 });
+
+test("a long report keeps every fact under the limit of the path that writes it, where the native limit drops some", () => {
+  // Ten picks as rich as the report's button: past the native budget as a whole layout.
+  const picks = Array.from({ length: 10 }, (_, index) => ({ selection: { ...button, selector: `table.orders > tbody > tr:nth-of-type(${index + 1}) > button` }, comment: "이 버튼이 안 눌려요. 두 번 눌러야 해요.", attachment: `tweezer-1-${String(index + 1).padStart(2, "0")}.jpg` }));
+  const report = { ...REPORT, items: picks, sources: new Map(picks.map((pick, index) => [pick.attachment, `${FILE}${index}.jpg`])) };
+  const native = formatPayloadBody(report);
+  const wide = formatPayloadBody(report, { limit: 96000 });
+  assert.ok(native.length <= 28000, `the native body is ${native.length} characters`);
+  assert.ok(wide.length > 28000, `the wide body is ${wide.length} characters`);
+  for (const body of [native, wide]) {
+    assert.equal(surfacesOf(body).length, 2);
+    assert.equal(body.split("![10번 사진").length, 2, "every picture is in either body");
+  }
+  // The native body had to leave out the classes of every pick; the wide one keeps them.
+  assert.equal(native.includes("btn-danger"), false);
+  assert.equal(wide.includes("btn-danger"), true);
+  // A limit too small for the layout is answered by the plain Markdown, as before.
+  assert.equal(formatPayloadBody(report, { limit: 5000 }).includes("```a2ui"), false);
+});
+
+test("a shot of the page that could not be taken is said in the body, with why", () => {
+  const missed = { ...REPORT, items: [], overview: [], overviewMissed: [{ kind: "full_page", reason: "too_large" }] };
+  const md = formatPayloadMarkdown(missed);
+  assert.match(md, /### 전체 화면\n\n- \*\*전체 화면\*\*: 담지 못했어요 \(페이지가 너무 커요\)/);
+  const body = formatPayloadBody(missed);
+  assert.match(body, /전체 화면 사진을 담지 못했어요/);
+  assert.match(body, /- 전체 화면: 페이지가 너무 커요/);
+  for (const surface of surfacesOf(body)) assertWellFormed(surface);
+  // Next to a shot that was taken, under the same heading, and nothing is said without a miss.
+  const both = formatPayloadMarkdown({ ...missed, overview: [{ kind: "viewport", attachment: "tweezer-1-viewport.jpg" }], sources: SOURCES });
+  assert.match(both, /### 전체 화면\n\n!\[현재 화면\]\(https:\/\/board\.example\/file\/T0K==\/card_attachment\/tweezer-1-viewport\.jpg\)\n\n- \*\*전체 화면\*\*: 담지 못했어요 \(페이지가 너무 커요\)/);
+  assert.doesNotMatch(formatPayloadBody({ ...REPORT, sources: SOURCES }), /담지 못했어요/);
+  assert.doesNotMatch(formatPayloadBody({ ...missed, overviewMissed: "nonsense" }), /담지 못했어요/);
+});

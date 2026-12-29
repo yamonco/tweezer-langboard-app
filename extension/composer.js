@@ -1,4 +1,4 @@
-import { capturePage, cropImage, decodeCapture, elementCrop, elementHighlight } from "./capture.js";
+import { captureFailure, capturePage, cropImage, decodeCapture, elementCrop, elementHighlight, overviewTarget, worthAnotherTry } from "./capture.js";
 import { openEditor } from "./editor.js";
 import {
   apiOrigin,
@@ -13,8 +13,9 @@ import {
   reconnectSdk,
 } from "./langboard.js";
 import { APP_CAPABILITIES, APP_KEY, APP_NAME, APP_VERSION, ELEMENT_FEEDBACK, elementFeedbackPresentation, NOTE_HEADING } from "./app-info.js";
-import { appBoardSupported, appBoardUnavailable, appFileKey, dataUrlBytes, isRevision, planDescription, resolveAppResource } from "./app-flow.js";
-import { QUICK_PHRASES, STEPS, currentStep, friendlyError, suggestTitle } from "./friendly.js";
+import { appBoardSupported, appBoardUnavailable, appFileKey, dataUrlBytes, resolveAppResource } from "./app-flow.js";
+import { writeCardMetadata, writeFinalBody } from "./app-card.js";
+import { QUICK_PHRASES, STEPS, currentStep, describeShortfall, friendlyError, suggestTitle } from "./friendly.js";
 import { mountSteps } from "./steps.js";
 import { mountChips } from "./chips.js";
 import { openConfirmSheet } from "./confirm-sheet.js";
@@ -76,6 +77,7 @@ const home = byId("home");
 const doneEl = byId("done");
 const doneTitle = byId("done-title");
 const doneWarning = byId("done-warning");
+const doneNote = byId("done-note");
 const doneRetry = byId("done-retry");
 const doneOpen = byId("done-open");
 const doneFollowup = byId("done-followup");
@@ -909,7 +911,8 @@ async function addItem(tab, selection, id = crypto.randomUUID()) {
   const region = selection.tag === "region";
   const crop = selection.viewport_rect ? elementCrop(selection, source, region ? { pad: 0 } : {}) : whole;
   const highlight = selection.viewport_rect && !region ? elementHighlight(selection, source) : null;
-  items.push({ id, selection, comment: "", source, crop, highlight, shapes: [], image: { data_url: await cropImage(source, crop, highlight) } });
+  // The tab of the pick: the overview of the report is shot there, see overviewTarget.
+  items.push({ id, tabId: tab.id, selection, comment: "", source, crop, highlight, shapes: [], image: { data_url: await cropImage(source, crop, highlight) } });
   pageTitle = selection.page_title || tab.title || pageTitle;
   renderPayload();
   maybeAutoTitle();
@@ -1155,46 +1158,24 @@ async function uploadAppFile(report_, file, index) {
   report_.uploaded.add(file.filename);
 }
 
-// The app card's body and its revision, or null when the host answers none:
+// The app card's whole body and its revision, or null when the host answers none:
 // the files then stay plain attachments, as on a native host without
 // revision-bound descriptions.
-async function readAppCardBody(app, board, card) {
-  const current = await session.readAppCard(app.token, board, card);
-  const description = current?.description;
-  if (typeof description?.content !== "string" || !isRevision(description.revision)) return null;
-  return { content: description.content, revision: description.revision };
-}
+const readAppCardBody = (app, board, card) => session.readAppCardDescription(app.token, board, card);
 
 // The app card's finishing writes: the body with every file shown as an
-// image, then the card's own metadata. The body is written against the
-// revision just read; after a conflict it is read once more, and only the
-// initial or the final text is written again — anything else is another
-// person's edit and stays untouched. A refused metadata write costs nothing
-// here: on an app-owned card the person may hold no native rights at all.
+// image, then the card's own metadata (see app-card.js). Each answers how it
+// went, and the result card says when something the person was shown is not on
+// the card.
 async function finishAppCard(report_) {
-  const finalBody = draftDescription(report_, report_.urls);
   await withAppCredential(async (app) => {
-    const current = await readAppCardBody(app, report_.board, report_.card);
-    if (!current) return;
-    let plan = planDescription(current.content, current.revision, { initial: report_.description, final: finalBody });
-    if (plan.action !== "replace") return;
-    try {
-      await session.replaceAppCardDescription(app.token, report_.board, report_.card, finalBody, plan.expectedRevision);
-    } catch (error) {
-      if (error?.status !== 409) throw error;
-      const reread = await readAppCardBody(app, report_.board, report_.card);
-      if (!reread) return;
-      plan = planDescription(reread.content, reread.revision, { initial: report_.description, final: finalBody, conflicted: true });
-      if (plan.action !== "replace") return;
-      await session.replaceAppCardDescription(app.token, report_.board, report_.card, finalBody, plan.expectedRevision);
-    }
+    report_.body = await writeFinalBody({ session, app, report: report_, finalBody: draftDescription(report_, report_.urls) });
+    report_.metadata = await writeCardMetadata({ session, app, report: report_, entries: cardMetadata(report_) });
   });
-  try {
-    await session.saveCardMetadata(report_.board, report_.card, cardMetadata(report_));
-  } catch {
-    // Any refusal here is the app path's "host without the tool": no retry button.
-  }
 }
+
+// What the result card says about a report that went out short.
+const shortfallOf = (report_) => describeShortfall({ overviewMissed: report_.overviewMissed, body: report_.body });
 
 // The files are on the card. Its body then shows them as images, and its own
 // metadata carries what was picked and where. Both are whole writes of the
@@ -1286,28 +1267,64 @@ function resetComposer() {
   workspace.clear(); // last, so nothing of the sent report comes back
 }
 
-// The optional overview is one scrolling capture of the current page, taken when the card is sent.
+// The optional overview is one scrolling capture of the page the report is
+// about, taken when the card is sent. That page is shot in the tab the last
+// pick was made on: the person is brought to it for the capture and back to the
+// tab they were on. A page that settled or answered late is tried once more.
+async function overviewTab() {
+  const current = await activeTab();
+  const last = items.findLast((item) => Number.isInteger(item.tabId)) ?? null;
+  const picked = last ? await chrome.tabs.get(last.tabId).catch(() => null) : null;
+  return overviewTarget({ last, current, picked });
+}
+
 async function captureOverview() {
-  const tab = await activeTab();
-  if (!tab?.id || !/^https?:/.test(tab.url ?? "")) return [];
-  return capturePage(tab, null, async () => (await chrome.tabs.get(tab.id)).url === tab.url, { annotate: false, fullPage: true });
+  const { tab, restore, reason } = await overviewTab();
+  // Nothing can be shot; both shots are said as missed, with why.
+  if (!tab) return [captureFailure("viewport", reason), captureFailure("full_page", reason)];
+  try {
+    if (restore !== null) await chrome.tabs.update(tab.id, { active: true });
+    // The page script may be gone — the tab was reloaded since the pick — and the capture needs it to scroll.
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }).catch(() => {});
+    const run = () => capturePage(tab, null, async () => (await chrome.tabs.get(tab.id)).url === tab.url, { annotate: false, fullPage: true });
+    let shots = await run();
+    if (worthAnotherTry(shots)) {
+      const again = await run();
+      if (!worthAnotherTry(again)) shots = again;
+    }
+    return shots;
+  } finally {
+    if (restore !== null) await chrome.tabs.update(restore, { active: true }).catch(() => {});
+  }
 }
 
 let confirmOpen = false;
 
-function askBeforeSend() {
+// Whether the overview will move the person to the page of their picks: said
+// in the confirm sheet before it happens.
+const wantsOverview = () => optOverview.checked && items.length > 0;
+
+async function askBeforeSend() {
   if (confirmOpen) return;
   confirmOpen = true;
   const recording = recordingPanel.recording;
-  const summary = confirmSummary({
-    items,
-    files: previewFiles({ items, recording }),
-    overview: optOverview.checked && items.length > 0,
-    recording,
-    flowLog: recordingPanel.flowLog,
-    pageTitle,
-    pageUrl,
-  });
+  let summary;
+  try {
+    summary = confirmSummary({
+      items,
+      files: previewFiles({ items, recording }),
+      overview: wantsOverview(),
+      recording,
+      flowLog: recordingPanel.flowLog,
+      pageTitle,
+      pageUrl,
+    });
+    if (wantsOverview() && (await overviewTab()).restore !== null) summary.push("고른 페이지로 잠깐 이동해 전체 화면을 찍어요");
+  } catch (error) {
+    confirmOpen = false;
+    reportError(error, "send");
+    return;
+  }
   openConfirmSheet(document.body, {
     title: titleInput.value.trim(),
     summary,
@@ -1329,7 +1346,7 @@ feedback.addEventListener("submit", (event) => {
   event.preventDefault();
   if (submitting || submit.disabled || !isNativeUid(board.value) || !titleInput.value.trim()) return;
   stopPicking();
-  if (prefs.confirmBeforeSend) askBeforeSend();
+  if (prefs.confirmBeforeSend) void askBeforeSend();
   else void runSubmit();
 });
 
@@ -1376,12 +1393,13 @@ async function runSubmit() {
     setProgress(1, "finish", "다 보냈어요.");
     sayCue("send", "보냈어요!");
     await new Promise((resolve) => setTimeout(resolve, 650));
+    const notes = shortfallOf(draft);
     draft = null;
     workspaceBoard = "";
     fields.forEach((field) => { field.disabled = false; });
     resetComposer();
-    showDone();
-    report("보냈어요! '문의 열기'에서 확인할 수 있어요.");
+    showDone({ notes });
+    report(notes.length ? `보냈어요! ${notes.join(" ")}` : "보냈어요! '문의 열기'에서 확인할 수 있어요.");
   } catch (error) {
     fields.forEach((field) => { field.disabled = false; });
     if (draft?.card) {
@@ -1393,7 +1411,7 @@ async function runSubmit() {
       draft = null;
       resetComposer();
       const failed = pendingUpload.files.filter((file) => !pendingUpload.uploaded.has(file.filename)).length;
-      showDone({ failed, unfinished: failed === 0 });
+      showDone({ failed, unfinished: failed === 0, notes: shortfallOf(pendingUpload) });
       report(failed
         ? `문의는 만들어졌지만 자료를 모두 올리지 못했어요. ${`${title} ${hint}`.trim()}`
         : `문의와 자료는 올라갔지만 카드에 담기를 마치지 못했어요. ${`${title} ${hint}`.trim()}`);
@@ -1409,7 +1427,9 @@ async function runSubmit() {
 }
 
 // --- Done card and follow-up ------------------------------------------------------------------
-function showDone({ failed = 0, unfinished = false } = {}) {
+// `notes` say what went out short — a picture that could not be taken — in
+// plain words; they offer nothing to retry, the report is on its way as it is.
+function showDone({ failed = 0, unfinished = false, notes = [] } = {}) {
   doneTitle.textContent = lastReport?.title ?? "";
   doneOpen.href = lastReport ? linkFor(lastReport.board, lastReport.card) : "#";
   const incomplete = failed > 0 || unfinished;
@@ -1417,6 +1437,8 @@ function showDone({ failed = 0, unfinished = false } = {}) {
   doneWarning.hidden = !incomplete;
   doneRetry.hidden = !incomplete;
   doneRetry.textContent = failed > 0 ? "사진 다시 올리기" : "다시 넣기";
+  doneNote.textContent = notes.join(" ");
+  doneNote.hidden = notes.length === 0;
   doneFollowup.hidden = incomplete || typeof session?.appendCardNote !== "function";
   followupBox.hidden = true;
   doneEl.hidden = false;

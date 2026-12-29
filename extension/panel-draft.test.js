@@ -27,10 +27,10 @@ const ITEM = (overrides = {}) => ({
   },
 });
 
-async function draftOf({ items = [ITEM()], recording = null, recordingFiles = async () => [], overview = [] } = {}) {
+async function draftOf({ items = [ITEM()], recording = null, recordingFiles = async () => [], overview = [], wantOverview = overview.length > 0 } = {}) {
   return buildDraft({
     items,
-    wantOverview: overview.length > 0,
+    wantOverview,
     captureOverview: async () => overview,
     recording,
     recordingFiles,
@@ -106,7 +106,7 @@ test("the body names every file first and shows it once its address is known", a
 test("card metadata carries the selector, position and size of every pick under tweezer keys", async () => {
   const draft = await draftOf({
     items: [ITEM(), { ...ITEM(), id: "item-2", comment: "", selection: { ...ITEM().selection, tag: "region", selector: undefined, text: "", rect: { x: 0, y: 0, width: 800, height: 600 } } }],
-    overview: [{ kind: "full_page", status: "complete", data_url: JPEG }],
+    overview: [{ kind: "viewport", status: "complete", data_url: JPEG }, { kind: "full_page", status: "complete", data_url: JPEG }],
     recording: { duration_ms: 1500, bytes: 1000 },
     recordingFiles: async (externalId) => [{ filename: `tweezer-${externalId}-interaction.webm`, data_url: "data:video/webm;base64,AAAA" }],
   });
@@ -140,7 +140,8 @@ test("card metadata carries the selector, position and size of every pick under 
     page_url: "https://shop.example/products?page=3", page_title: "행복마트 · 주문 내역", text: null, comment: null,
     attachment: draft.evidence[1].attachment,
   });
-  assert.deepEqual(JSON.parse(meta["tweezer.overview"]), [{ kind: "full_page", attachment: draft.overview[0].attachment }]);
+  assert.deepEqual(JSON.parse(meta["tweezer.overview"]), draft.overview);
+  assert.equal(draft.overviewMissed.length, 0);
   assert.deepEqual(JSON.parse(meta["tweezer.recording"]), { duration_ms: 1500, bytes: 1000, attachment: draft.recording.attachment, storyboard: null });
   assert.equal(JSON.parse(meta["tweezer.environment"]).viewport, "1440×900");
 });
@@ -193,4 +194,43 @@ test("the body builder and the metadata agree about every file", async () => {
     .filter(Boolean);
   for (const name of named) assert.ok(body.includes(name), `${name} is named in the body`);
   assert.equal(formatPayloadMarkdown({ items: draft.evidence }).includes("### 선택한 요소 1개"), true);
+});
+
+test("a shot of the page that could not be taken is said on the card and in its metadata", async () => {
+  const shot = await draftOf({ overview: [
+    { kind: "viewport", status: "complete", data_url: JPEG },
+    { kind: "full_page", status: "failed", reason: "too_large" },
+  ] });
+  assert.deepEqual(shot.files.map((file) => file.filename), [`tweezer-${shot.externalId}-01.jpg`, `tweezer-${shot.externalId}-viewport.jpg`]);
+  assert.deepEqual(shot.overviewMissed, [{ kind: "full_page", reason: "too_large" }]);
+  assert.match(shot.description, /전체 화면 사진을 담지 못했어요/);
+  assert.deepEqual(JSON.parse(metadataOf(cardMetadata(shot))["tweezer.overview_missed"]), [{ kind: "full_page", reason: "too_large" }]);
+  // A capture that came back with nothing says both shots as not taken.
+  const nothing = await draftOf({ overview: [], wantOverview: true });
+  assert.deepEqual(nothing.overviewMissed.map((shot) => shot.kind), ["viewport", "full_page"]);
+  assert.ok(nothing.overviewMissed.every((shot) => shot.reason === "capture_failed"));
+  assert.match(nothing.description, /현재 화면: 페이지가 응답하지 않았어요/);
+});
+
+test("an app draft keeps a long report whole where a native draft has to drop facts", async () => {
+  const rich = (index) => ({
+    ...ITEM(), id: `item-${index}`, comment: `${index + 1}번 버튼이 안 눌려요`,
+    selection: {
+      ...ITEM().selection, selector: `#list > item:nth-child(${index + 1}) > button`, classes: ["btn", "btn-danger"], states: ["disabled"],
+      xpath: `//item[${index + 1}]/button`, path: ["html", "body", "main"], section: ["주문", "진행 중"], landmark: "main", item: `주문 #${index + 1}`,
+      scroll: { x: 0, y: 500 }, dpr: 2, relative: { x: 10, y: 50 }, document: { width: 1440, height: 5000 }, matches: { count: 1, index: 1 },
+    },
+  });
+  const build = (appMode) => buildDraft({
+    items: Array.from({ length: 10 }, (_, index) => rich(index)), wantOverview: false, captureOverview: async () => [], recording: null, recordingFiles: async () => [],
+    board: "Board000001", columnValue: "", priorityValue: "P2", title: "주문 취소 버튼", details: "이렇게 고쳐 주세요", actions: [], appMode,
+  });
+  const native = await build(false);
+  const app = await build(true);
+  assert.ok(native.description.length <= 28000 && app.description.length > 28000);
+  assert.equal(native.description.includes("btn-danger"), false);
+  assert.equal(app.description.includes("btn-danger"), true);
+  // The final body of each follows the budget of its own path.
+  assert.equal(draftDescription(app).includes("btn-danger"), true);
+  assert.equal(draftDescription(native).includes("btn-danger"), false);
 });

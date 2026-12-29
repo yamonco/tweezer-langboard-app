@@ -13,9 +13,10 @@ const cardTypePattern = /^[a-z][a-z0-9_-]{0,63}$/;
 // that never does is registered under a neutral name.
 let clientIdentity = Object.freeze({ name: "Langboard app", version: "0.0.0" });
 const oauthPath = "/mcp/oauth";
-// Mirrors the Langboard replace_card_description input bound.
-const descriptionLimit = 32000;
-const noteLimit = 4000;
+// Mirrors the Langboard replace_card_description input bound, and the note a
+// follow-up may add to a body.
+export const cardDescriptionLimit = 32000;
+export const noteLimit = 4000;
 // The app endpoints accept a longer body than the native tool does.
 export const appDescriptionLimit = 100000;
 // Mirrors the Langboard app attachment file-key bound.
@@ -520,6 +521,9 @@ async function callAttachmentTool(client, args) {
 // The server bounds one description fragment at 8000 chars; 8 pages cover the
 // 32000-character replace limit without an unbounded loop.
 const descriptionPageLimit = 8;
+// The app read bounds one description window at 16000 chars; 8 windows cover
+// the longest body the app write accepts, 100000, without an unbounded loop.
+const descriptionWindowLimit = 8;
 
 /**
  * Read the full card description with its content revision, the token the
@@ -854,6 +858,36 @@ export class LangboardSession {
   }
 
   /**
+   * The whole body of an app-owned card with the revision of that whole text.
+   * The app read answers a body in windows — `next_offset` names the next one —
+   * and a body read in part must never be written back: a note appended to the
+   * first window would cut everything after it. Returns null where the host
+   * binds no revision to a body, as the native read does.
+   */
+  async readAppCardDescription(connectionCredential, board, card) {
+    let content = "";
+    let revision = "";
+    let offset = 0;
+    for (let windows = 0; windows <= descriptionWindowLimit; windows += 1) {
+      const description = (await this.readAppCard(connectionCredential, board, card, { offset }))?.description;
+      if (typeof description?.content !== "string") return null;
+      if (windows === 0) {
+        if (typeof description.revision !== "string" || !revisionPattern.test(description.revision)) return null;
+        revision = description.revision;
+      } else if (description.revision !== revision) {
+        // The body changed while it was being read: nothing may be written against this read.
+        throw new LangboardError("The card changed while its description was being read. Review and try again.", { code: "conflict" });
+      }
+      content += description.content;
+      const next = description.next_offset;
+      if (next === null || next === undefined) return { content, revision };
+      if (!Number.isInteger(next) || next <= offset) throw new LangboardError("Langboard returned an incomplete card description.", { code: "invalid_card" });
+      offset = next;
+    }
+    throw new LangboardError("The card description is too long to read safely.", { code: "description_too_long" });
+  }
+
+  /**
    * App attachment upload. The file key is the caller's stable identity: the
    * same key with identical bytes replays (`created: false`) instead of
    * storing a second copy, different bytes are refused, and the receipt
@@ -939,8 +973,8 @@ export class LangboardSession {
     requireUid(board, "Board");
     requireUid(card, "Card");
     const text = String(description ?? "");
-    if (!text || text.length > descriptionLimit) {
-      throw new LangboardError("A card description between 1 and 32000 characters is required.", { code: "description_too_long" });
+    if (!text || text.length > cardDescriptionLimit) {
+      throw new LangboardError(`A card description between 1 and ${cardDescriptionLimit} characters is required.`, { code: "description_too_long" });
     }
     return replaceDescription(this.client, board, card, text, await readableDescription(this.client, board, card));
   }
@@ -961,8 +995,8 @@ export class LangboardSession {
     }
     const current = await readableDescription(this.client, board, card);
     const block = noteBlock(text, heading);
-    if (current.content.length + block.length > descriptionLimit) {
-      throw new LangboardError("Appending would exceed the server's 32000-character card description limit.", { code: "description_too_long" });
+    if (current.content.length + block.length > cardDescriptionLimit) {
+      throw new LangboardError(`Appending would exceed the server's ${cardDescriptionLimit}-character card description limit.`, { code: "description_too_long" });
     }
     return replaceDescription(this.client, board, card, current.content + block, current);
   }
@@ -986,6 +1020,38 @@ export class LangboardSession {
       // The MCP client itself names a tool the host does not offer.
       if (!(error instanceof LangboardError) && /not found|unknown/i.test(error?.message ?? "")) {
         throw new LangboardError("This Langboard host does not expose public card metadata.", { code: "unsupported", cause: error });
+      }
+      throw error;
+    }
+    return { saved: list.length };
+  }
+
+  /**
+   * The card's own metadata through the app connection, one entry per call:
+   * Langboard lets an app write the public keys under its own key prefix on a
+   * card it created, under the grants that created the card — so the person's
+   * own rights on the board are not asked. A host without the endpoint is
+   * "unsupported", and the caller may write the same entries natively.
+   */
+  async saveAppCardMetadata(connectionCredential, board, card, entries) {
+    requireUid(board, "Board");
+    requireUid(card, "Card");
+    if (!connectionCredential || typeof connectionCredential !== "string") throw new LangboardError("An app connection credential is required.", { code: "missing_connection_credential" });
+    const list = (Array.isArray(entries) ? entries : Object.entries(entries ?? {}))
+      .filter(([key, value]) => isPublicMetadataKey(key) && typeof value === "string" && value.length <= metadataValueLimit);
+    if (!list.length) return { saved: 0 };
+    try {
+      for (const [key, value] of list) {
+        const result = await appRequest(`${this.origin}/apps/v1/boards/${board}/cards/${card}/metadata`, connectionCredential, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, value }),
+        });
+        if (result?.key !== key) {
+          throw new LangboardError("Metadata receipt was unavailable. Reading the card tells whether the entry was written.", { code: "unknown_mutation" });
+        }
+      }
+    } catch (error) {
+      if (error instanceof LangboardError && (error.status === 404 || error.status === 405)) {
+        throw new LangboardError("This Langboard host does not expose app card metadata.", { code: "unsupported", cause: error });
       }
       throw error;
     }
